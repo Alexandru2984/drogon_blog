@@ -180,3 +180,29 @@ test('one session cannot exhaust websocket connections or parse oversized contro
     expect(connectionFlood.open).toBeLessThanOrEqual(8)
     expect(connectionFlood.rejected).toBeGreaterThanOrEqual(12)
   })
+
+test('malformed JSON controls cannot crash the websocket server', async ({ page }) => {
+  await registerAndLogin(page, uniqueUser())
+  const result = await page.evaluate(() => new Promise<string>((resolve, reject) => {
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const socket = new WebSocket(`${protocol}//${location.host}/ws/messages`)
+    const timer = setTimeout(() => { socket.close(); reject(new Error('No pong after malformed controls')) }, 5000)
+    socket.onclose = () => { clearTimeout(timer); reject(new Error('Socket closed after malformed controls')) }
+    socket.onerror = () => { clearTimeout(timer); reject(new Error('WebSocket error')) }
+    socket.onmessage = event => {
+      if (event.data === 'pong') {
+        clearTimeout(timer)
+        socket.onclose = null
+        socket.close()
+        resolve(event.data)
+      } else if (JSON.parse(event.data).type === 'ready') {
+        for (const value of ['null', '[]', '42', '"text"', '{}', '{"type":[]}', '{"type":{}}', '{"type":null}', '{"type":"subscribe_post","post_id":[]}']) {
+          socket.send(value)
+        }
+        socket.send('ping')
+      }
+    }
+  }))
+  expect(result).toBe('pong')
+  expect((await page.request.get('/readyz')).status()).toBe(200)
+})

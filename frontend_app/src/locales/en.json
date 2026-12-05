@@ -41,7 +41,7 @@
     "built_with": "Built with"
   },
   "meta": {
-    "default_description": "Posts, comments and messages — a C++ Drogon backend with a Vue 3 front end."
+    "default_description": "A personal journal about software, infrastructure, and the details behind building things."
   },
   "pages": {
     "default": "Micu's Blog",
@@ -82,7 +82,7 @@
     "join": "Join the conversation",
     "tab_popular": "Most liked",
     "tab_discussed": "Most discussed",
-    "filters": "Explore posts",
+    "filters": "Filters",
     "topic": "Topic",
     "all_topics": "All topics",
     "period": "Published",
@@ -139,5 +139,25 @@
     "top": "Back to top",
     "comments_error": "Comments could not be loaded.",
     "retry_comments": "Reload comments"
+  },
+  "journal": {
+    "brand_caption": "An independent journal",
+    "heading": "Software, systems",
+    "heading_emphasis": "& other pursuits.",
+    "eyebrow": "Notes from the workbench",
+    "intro": "Code, infrastructure, and the details you only discover by building things.",
+    "latest": "From the journal",
+    "about_label": "Behind the words",
+    "about_heading": "A place to think out loud.",
+    "about_text": "Field notes from working with software. Some finished ideas, some open questions. Yours are welcome here, too.",
+    "topics_label": "Browse by topic",
+    "rss_heading": "Follow the feed.",
+    "rss_text": "New posts in your RSS reader. No algorithm in between.",
+    "footer_note": "A personal journal. An open conversation.",
+    "read_article": "Read article",
+    "unknown_author": "Unknown author",
+    "empty_title": "A blank page, for now.",
+    "empty_topics": "Topics will appear as articles are published.",
+    "auth_note": "Your place to write, save articles, and join the discussion."
   }
 }

@@ -46,7 +46,9 @@ async function submit() {
 
 <template>
   <div class="card auth-card">
+    <p class="section-label">{{ $t('journal.brand_caption') }}</p>
     <h1 class="auth-title">{{ $t('auth.login_heading') }}</h1>
+    <p class="auth-note">{{ $t('journal.auth_note') }}</p>
     <form @submit.prevent="submit">
       <label for="login-username">{{ $t('auth.username') }}</label>
       <input id="login-username" v-model="username" autofocus autocomplete="username" required />

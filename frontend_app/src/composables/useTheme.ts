@@ -10,10 +10,10 @@ function readStored(): ThemePreference {
     if (v === 'light' || v === 'dark' || v === 'system') return v
   } catch {
     // Private browsing and some embedded webviews throw on localStorage
-    // access rather than returning null. Falling back to 'system' keeps
+    // access rather than returning null. Falling back to the default dark theme keeps
     // the site usable instead of breaking at boot.
   }
-  return 'system'
+  return 'dark'
 }
 
 const preference = ref<ThemePreference>(readStored())
@@ -29,8 +29,8 @@ const preference = ref<ThemePreference>(readStored())
  */
 function syncThemeColor(pref: ThemePreference) {
   if (typeof document === 'undefined') return
-  const light = '#f7f8fa'
-  const dark  = '#0d0f14'
+  const light = '#f8f9fa'
+  const dark  = '#151719'
   const metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
   if (!metas.length) {
     const m = document.createElement('meta')
@@ -84,5 +84,6 @@ export function useTheme() {
 /** Applied before Vue mounts so the first paint is already correct. */
 export function applyStoredThemeEarly() {
   const p = readStored()
-  if (p !== 'system') document.documentElement.setAttribute('data-theme', p)
+  if (p === 'system') document.documentElement.removeAttribute('data-theme')
+  else document.documentElement.setAttribute('data-theme', p)
 }

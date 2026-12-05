@@ -102,7 +102,8 @@ const std::string& sessionCookieName();
 
 // Ensures the current session has a CSRF token and that `resp` carries the
 // matching readable (non-HttpOnly), Lax cookie. Idempotent — re-emits the
-// existing token when one is already on the session. Shared between the
+// existing token when one is already on the session. Protected writes must
+// match both the cookie and this session value. Shared between the
 // password-step login, /auth/me bootstrap, and the two-step (2FA) login
 // completion so every path that hands back an authenticated session also
 // hands back a usable CSRF token.

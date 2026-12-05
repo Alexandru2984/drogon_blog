@@ -24,7 +24,7 @@ test('create a post, see it in feed, open it, comment on it', async ({ page }) =
 
   // Open the feed and confirm the post is at the top.
   await page.goto('/#/')
-  await expect(page.locator('article.card').first()).toContainText(title)
+  await expect(page.locator('.post-card').first()).toContainText(title)
 })
 
 test('search finds the freshly-created post', async ({ page }) => {

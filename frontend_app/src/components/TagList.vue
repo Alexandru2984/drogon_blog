@@ -32,9 +32,9 @@ defineProps<{ tags?: Tag[]; small?: boolean }>()
   display: inline-flex;
   align-items: center;
   padding: 0.2em 0.7em;
-  border-radius: var(--radius-pill);
-  background: var(--bg-inset);
-  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid var(--border);
   color: var(--text-dim);
   font-size: var(--step--1);
   font-weight: 550;
@@ -50,5 +50,5 @@ defineProps<{ tags?: Tag[]; small?: boolean }>()
   text-decoration: none;
 }
 
-.tag-list.small .tag { font-size: 0.72rem; padding: 0.1em 0.55em; }
+.tag-list.small .tag { font-size: 0.8125rem; padding: 0.1em 0.55em; }
 </style>

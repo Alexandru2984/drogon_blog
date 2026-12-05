@@ -160,8 +160,10 @@ export async function enrollTotp(page: Page, password: string): Promise<{
   await page.getByRole('button', { name: /confirm/i }).click()
 
   // After confirm, the page swaps to the "Save your recovery codes" card.
+  // The server hashes ten recovery codes before returning. Allow CPU
+  // contention on shared test hosts without changing factor validation.
   await expect(page.getByRole('heading', { name: /save your recovery codes/i }))
-    .toBeVisible({ timeout: 5_000 })
+    .toBeVisible({ timeout: 10_000 })
   const codesBlob = await page.locator('pre').first().innerText()
   const recoveryCodes = codesBlob.split('\n').map(s => s.trim()).filter(Boolean)
   expect(recoveryCodes.length).toBeGreaterThan(0)

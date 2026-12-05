@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from '@/components/AppIcon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from '@/composables/useTheme'
@@ -7,9 +8,9 @@ const { preference, cycle } = useTheme()
 const { t } = useI18n()
 
 const icon = computed(() =>
-  preference.value === 'light' ? '☀️'
-  : preference.value === 'dark' ? '🌙'
-  : '🖥️')
+  preference.value === 'light' ? 'sun'
+  : preference.value === 'dark' ? 'moon'
+  : 'system')
 
 // Announced to screen readers and shown as the tooltip. Naming the *current*
 // state rather than the next one, because a control that says "dark" while
@@ -27,6 +28,6 @@ const label = computed(() =>
     :aria-label="label"
     @click="cycle"
   >
-    <span aria-hidden="true">{{ icon }}</span>
+    <AppIcon :name="icon" />
   </button>
 </template>

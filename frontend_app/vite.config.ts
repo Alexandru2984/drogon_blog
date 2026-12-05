@@ -2,7 +2,9 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 
-const backend = 'http://127.0.0.1:8092'
+// Port 8092 is the live service on the deployment host. Development must
+// default to a disposable instance; an explicit override supports other setups.
+const backend = process.env.BLOG_DEV_BACKEND || 'http://127.0.0.1:18092'
 
 // Build output goes straight into ../public (Drogon's document_root).
 // emptyOutDir is disabled so user-uploaded content under public/uploads/ is preserved.
@@ -48,7 +50,7 @@ export default defineConfig({
       // Upload URLs appear directly in img/src and Markdown, outside Axios.
       '/uploads': backend,
       // WebSocket: needs ws:true so Vite proxies the Upgrade handshake.
-      '/ws':       { target: 'ws://127.0.0.1:8092', ws: true },
+      '/ws':       { target: backend.replace(/^http/, 'ws'), ws: true },
     },
   },
 })

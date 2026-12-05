@@ -152,16 +152,20 @@ HTTPS-only (Cloudflare + Let's Encrypt)
   └── Drogon application
         ├── registerSyncAdvice
         │     ├── per-IP rate limit (login, register, request-reset, resend, reset)
-        │     └── CSRF double-submit check (all non-GET / non-exempt)
+        │     └── CSRF cookie/header equality (all unsafe / non-exempt)
         │
-        ├── registerPostHandlingAdvice
+        ├── registerPreRoutingAdvice
+        │     └── CSRF token bound to the resolved session, then revocation
+        │         and account suspension checks
+        │
+        ├── registerPreSendingAdvice (also applied to early rejections)
         │     └── CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy,
         │       Cross-Origin-Opener-Policy, Cross-Origin-Resource-Policy
         │
         ├── Session cookie       — `__Host-JSESSIONID` in prod; HttpOnly,
         │                          SameSite=Lax, Secure, Path=/, no Domain
         ├── CSRF cookie          — `__Host-csrf_token` in prod; SameSite=Lax,
-        │                          Secure, readable by JS (double-submit)
+        │                          Secure, readable by JS (synchronizer token)
         │
         ├── Argon2id (libsodium) — m=64 MiB, t=2, p=1 (OPSLIMIT_INTERACTIVE)
         ├── Bounded token buckets — 16,384-entry LRU; fixed-size hashed keys

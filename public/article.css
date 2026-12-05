@@ -1,5 +1,4 @@
-:root { color-scheme: light dark; --page: #f7f8fa; --paper: #fff; --ink: #14161c; --dim: #5b6472; --line: #dfe3ea; --accent: #5b3df5; --inset: #f0f2f6; }
-@media (prefers-color-scheme: dark) { :root { --page: #0d0f14; --paper: #151820; --ink: #edf0f7; --dim: #a3adbd; --line: #303746; --accent: #b3a3ff; --inset: #202632; } }
+:root { color-scheme: dark; --page: #151719; --paper: #1c1e21; --ink: #eeefed; --dim: #aab0b9; --line: #454b53; --accent: #f18b6e; --inset: #24272b; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.75 system-ui, sans-serif; overflow-wrap: anywhere; }
 a { color: var(--accent); text-underline-offset: .2em; }
@@ -26,3 +25,12 @@ footer { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 2rem;
 .skip-link:focus { top: 1rem; }
 @media (max-width: 480px) { main { border-inline: 0; border-radius: 0; margin-top: 0; } }
 @media print { .site-head, .skip-link, footer { display: none; } body, main { background: #fff; color: #000; } main { border: 0; margin: 0; padding: 0; max-width: none; } pre { white-space: pre-wrap; } }
+
+/* Keep canonical, script-free articles in the journal's visual language. */
+body { background: var(--page); }
+.site-head { border-bottom: 1px solid var(--line); padding-block: 1.5rem; }
+.site-head > a:first-child { font: 1.5rem Georgia, serif; }
+main { background: transparent; border: 0; border-radius: 0; padding-block: 2.5rem; }
+h1, h2, h3 { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; font-weight: 400; }
+h1 { font-size: clamp(2.2rem, 4.5vw, 3.6rem); line-height: 1.12; letter-spacing: -.035em; }
+.discussion-link { border-radius: 3px; }

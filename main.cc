@@ -301,7 +301,7 @@ int main()
         image::shutdownLibrary();
     });
 
-    // Rate limiting, CSRF (double-submit), and response security headers.
+    // Rate limiting, session-bound CSRF, and response security headers.
     security::registerAdvices();
 
     // Turn uncaught exceptions that escape a handler into a controlled

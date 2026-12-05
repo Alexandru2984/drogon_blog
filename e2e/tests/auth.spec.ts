@@ -7,7 +7,7 @@ test('register, login, view feed, logout', async ({ page }) => {
   // We're on the feed. Either the empty-state copy or at least one post card
   // is acceptable — the test fleet may have left posts behind, the assertion
   // is just that the feed page rendered.
-  await expect(page.getByRole('heading', { name: /feed/i })).toBeVisible()
+  await expect(page.locator('#feed-title')).toBeVisible()
 
   // Logout. It lives behind the username menu now, so go through the
   // helper rather than reaching for a top-level button that is not there.

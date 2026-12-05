@@ -1,15 +1,18 @@
 {
   "name": "Micu's Blog",
   "short_name": "Micu",
-  "description": "Posts, comments and messages — a C++ Drogon backend with a Vue 3 front end.",
+  "description": "A personal journal about software, infrastructure, and the details behind building things.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0d0f14",
-  "theme_color": "#5b3df5",
+  "background_color": "#151719",
+  "theme_color": "#151719",
   "lang": "en",
-  "categories": ["news", "social"],
+  "categories": [
+    "news",
+    "social"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -31,7 +34,13 @@
     }
   ],
   "shortcuts": [
-    { "name": "New post", "url": "/#/posts/new" },
-    { "name": "Messages", "url": "/#/messages" }
+    {
+      "name": "New post",
+      "url": "/#/posts/new"
+    },
+    {
+      "name": "Messages",
+      "url": "/#/messages"
+    }
   ]
 }

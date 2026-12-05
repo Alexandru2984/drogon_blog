@@ -41,7 +41,7 @@ DROGON_TEST(Posts_AnonymousListReturnsEmpty)
     });
 }
 
-DROGON_TEST(Posts_CreateRequiresAuth)
+DROGON_TEST(Posts_ForgedCsrfCannotAuthorizeCreation)
 {
     auto client = HttpClient::newHttpClient(testBaseUrl());
 
@@ -52,14 +52,14 @@ DROGON_TEST(Posts_CreateRequiresAuth)
     auto req = HttpRequest::newHttpJsonRequest(body);
     req->setMethod(Post);
     req->setPath("/posts");
-    // Pass CSRF check so the auth guard is what rejects us. Otherwise the
-    // synchronous advice would short-circuit with 403 before the handler.
+    // A caller-chosen cookie/header pair must not pass the session-bound
+    // CSRF guard, even when both supplied values match.
     req->addCookie("csrf_token", "test-token");
     req->addHeader("X-CSRF-Token",  "test-token");
 
     client->sendRequest(req, [TEST_CTX](ReqResult r, const HttpResponsePtr& resp) {
         REQUIRE(r == ReqResult::Ok);
-        CHECK(resp->getStatusCode() == k401Unauthorized);
+        CHECK(resp->getStatusCode() == k403Forbidden);
     });
 }
 

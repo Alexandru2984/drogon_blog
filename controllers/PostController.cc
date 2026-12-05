@@ -759,7 +759,12 @@ void PostController::getPost(const HttpRequestPtr &req,
                 });
                 constexpr std::string_view kVary = "Cookie";
                 if (http_cache::ifNoneMatchHit(req, etag)) {
-                    callback(http_cache::makeNotModified(etag, 0, kVary));
+                    auto resp = http_cache::makeNotModified(etag, 0, kVary);
+                    // A conditional draft response must retain the same
+                    // storage prohibition as the full private response.
+                    if (isDraft)
+                        resp->addHeader("Cache-Control", "private, no-store");
+                    callback(resp);
                     return;
                 }
 

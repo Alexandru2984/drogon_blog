@@ -339,12 +339,25 @@ void MessageWebSocket::handleNewMessage(const WebSocketConnectionPtr& conn,
     // (un)subscribe from per-post comment feeds. Everything else is ignored
     // — writes still go through REST so server-side checks live in one place.
     Json::CharReaderBuilder rb;
+    // A control envelope needs no deep nesting. A 2012-byte payload can
+    // exceed JsonCpp's default stack limit while fitting the frame budget;
+    // parseFromStream throws in that case, rather than returning false.
+    rb["stackLimit"] = 16;
     Json::Value             root;
     std::string             errs;
     std::istringstream      iss(msg);
-    if (!Json::parseFromStream(rb, iss, &root, &errs)) return;
+    try {
+        if (!Json::parseFromStream(rb, iss, &root, &errs) || !root.isObject()) return;
+    } catch (const Json::Exception&) {
+        recordPolicyClosure(conn, "invalid control JSON");
+        return;
+    }
 
-    const std::string typ = root.get("type", "").asString();
+    // A valid JSON value need not be a valid control envelope. asString()
+    // throws for arrays/objects; an uncaught exception here terminates the
+    // event-loop thread and the process, affecting every connected user.
+    if (!root["type"].isString()) return;
+    const std::string typ = root["type"].asString();
     if (typ == "subscribe_post" && root.isMember("post_id") &&
         root["post_id"].isInt())
     {

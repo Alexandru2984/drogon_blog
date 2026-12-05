@@ -1,40 +1,25 @@
-/* ===========================================================================
-   Design tokens
-   ===========================================================================
-
-   The previous stylesheet hardcoded one dark palette and contained exactly
-   one media query in the whole application. This replaces it with tokens,
-   two themes and real breakpoints.
-
-   Colour is defined once per theme and referenced everywhere. Light is the
-   default block and dark is applied through `prefers-color-scheme`, with
-   `[data-theme]` on the root able to override either — the theme toggle
-   stamps that attribute, so an explicit choice beats the OS preference in
-   both directions rather than only one.
-   =========================================================================== */
+/* Shared palette, typography and spacing. Explicit themes override the
+   system preference; all components use the same semantic tokens. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* Surfaces, from furthest back to closest to the reader. */
-  --bg:          #f7f8fa;
+  --bg:          #f8f9fa;
   --bg-elev:     #ffffff;
-  --bg-elev2:    #f0f2f6;
-  --bg-inset:    #e9ecf2;
+  --bg-elev2:    #eef0f2;
+  --bg-inset:    #e4e7eb;
 
-  --border:      #dfe3ea;
-  --border-soft: #eaedf3;
+  --border:      #cbd0d7;
+  --border-soft: #e1e4e8;
 
-  --text:        #14161c;
-  --text-dim:    #5b6472;
-  /* 4.77:1 against the page, card and inset backgrounds — the previous
-     #838d9c was 3.16:1 and failed AA for body text everywhere it was used
-     (the footer, the bottom tab bar labels, every placeholder). */
-  --text-faint:  #5e6877;
+  --text:        #202329;
+  --text-dim:    #59616d;
+  --text-faint:  #59616d;
 
-  --accent:       #5b3df5;
-  --accent-hover: #4a2ee0;
-  --accent-soft:  #ece8ff;
+  --accent:       #b83c21;
+  --accent-hover: #96301a;
+  --accent-soft:  #fbece7;
   --accent-text:  #ffffff;
 
   --danger:      #d1293d;
@@ -42,23 +27,16 @@
   /* Foreground for a --danger *fill*. Mirrors --accent-text: the danger
      hue is tuned for text on the page background, and in dark mode it is
      light enough that white-on-danger drops to 2.75:1. */
-  --danger-text: #ffffff;   /* 5.13:1 on #d1293d */
+  --danger-text: #ffffff;
 
-  /* Syntax tokens. Contrast is against --bg-elev2, which is what a code
-     block sits on, not against the page. Measured, not guessed — the
-     ratio after each is against #f0f2f6, and 4.5 is the AA floor for body
-     text, which is what code is.
-     --hl-type started at #1f6feb (4.13) and --hl-keyword at #8250df
-     (exactly 4.50, no margin at all); axe caught the first on a real post
-     and the second would have gone the same way on the next tweak to the
-     surface underneath. */
-  --hl-keyword: #7a29cf;    /* 6.15 */
-  --hl-string:  #0a6640;    /* 6.27 */
-  --hl-number:  #0550ae;    /* 6.78 */
-  --hl-title:   #953800;    /* 6.59 */
-  --hl-type:    #a3182b;    /* 6.88 — red is the one hue the rest leaves free */
-  --hl-attr:    #6639ba;    /* 6.55 */
-  --hl-meta:    #57606a;    /* 5.70 */
+  /* Syntax colours follow the active code-block surface. */
+  --hl-keyword: #7a29cf;
+  --hl-string:  #0a6640;
+  --hl-number:  #0550ae;
+  --hl-title:   #953800;
+  --hl-type:    #a3182b;
+  --hl-attr:    #6639ba;
+  --hl-meta:    #57606a;
   --ok:          #17794b;
   --ok-soft:     #e4f5ec;
   --warn:        #a25b00;
@@ -67,8 +45,8 @@
   /* Fluid type. The clamp() middle term scales with the viewport so the
      scale holds together at 320px and at 2560px without a breakpoint per
      step. rem-based so browser font-size settings still apply. */
-  --step--1: clamp(0.78rem, 0.75rem + 0.15vw, 0.85rem);
-  --step-0:  clamp(0.94rem, 0.90rem + 0.20vw, 1.02rem);
+  --step--1: 0.875rem;
+  --step-0:  clamp(1rem, 0.97rem + 0.15vw, 1.0625rem);
   --step-1:  clamp(1.10rem, 1.03rem + 0.34vw, 1.28rem);
   --step-2:  clamp(1.32rem, 1.19rem + 0.62vw, 1.66rem);
   --step-3:  clamp(1.58rem, 1.36rem + 1.05vw, 2.15rem);
@@ -83,19 +61,19 @@
   --sp-6: 2rem;
   --sp-7: 3rem;
 
-  --radius-sm: 6px;
-  --radius:    10px;
-  --radius-lg: 16px;
+  --radius-sm: 2px;
+  --radius:    3px;
+  --radius-lg: 4px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgb(16 20 30 / 0.06);
+  --shadow-sm: none;
   --shadow:    0 2px 8px rgb(16 20 30 / 0.08);
   --shadow-lg: 0 12px 32px rgb(16 20 30 / 0.16);
 
   --content-width: 44rem;   /* ~66 characters at body size: a readable measure */
-  --wide-width:    72rem;
+  --wide-width:    78rem;
 
-  --nav-h: 3.5rem;
+  --nav-h: 5rem;
   --tabbar-h: 3.5rem;
 
   /* Single knob for motion, so prefers-reduced-motion has one place to
@@ -103,44 +81,44 @@
   --dur: 140ms;
   --ease: cubic-bezier(0.2, 0, 0.2, 1);
 
+  --font-heading: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
                "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
                "Liberation Mono", monospace;
 }
 
-/* Dark theme. Not simply inverted: surfaces stay slightly blue, borders
-   lift rather than darken, and the accent is lightened so it keeps
-   contrast against a dark background instead of sinking into it. */
+/* Dark surfaces use neutral ink with a warm accent. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg:          #0d0f14;
-    --bg-elev:     #151821;
-    --bg-elev2:    #1d212c;
-    --bg-inset:    #232836;
+    color-scheme: dark;
+    --bg:          #151719;
+    --bg-elev:     #1c1e21;
+    --bg-elev2:    #24272b;
+    --bg-inset:    #2c3035;
 
-    --border:      #2a3040;
-    --border-soft: #212633;
+    --border:      #454b53;
+    --border-soft: #30353b;
 
-    --text:        #e7eaf0;
-    --text-dim:    #9aa4b6;
-    --text-faint:  #8893a5;   /* 4.74:1 on the dark surfaces; #6f7a8c was 4.42:1 */
+    --text:        #eeefed;
+    --text-dim:    #aab0b9;
+    --text-faint:  #aab0b9;
 
-    --accent:       #8b7cff;
-    --accent-hover: #9d90ff;
-    --accent-soft:  #221d3d;
-    --accent-text:  #0d0f14;
+    --accent:       #f18b6e;
+    --accent-hover: #ffa58a;
+    --accent-soft:  #392720;
+    --accent-text:  #151719;
 
     --danger:      #ff6b7a;
     --danger-soft: #2c1519;
-    --danger-text: #0d0f14;   /* 6.97:1 on #ff6b7a; white would be 2.75:1 */
+    --danger-text: #151719;
     --hl-keyword: #d2a8ff;
     --hl-string: #7ee787;
     --hl-number: #79c0ff;
     --hl-title: #ffa657;
     --hl-type: #79c0ff;
     --hl-attr: #d2a8ff;
-    --hl-meta: #9aa4b6;
+    --hl-meta: #aab0b9;
     --ok:          #4ecf92;
     --ok-soft:     #12271d;
     --warn:        #e0a34a;
@@ -154,29 +132,29 @@
 
 /* Explicit choice wins over the OS preference, in both directions. */
 :root[data-theme="dark"] {
-  --bg:          #0d0f14;
-  --bg-elev:     #151821;
-  --bg-elev2:    #1d212c;
-  --bg-inset:    #232836;
-  --border:      #2a3040;
-  --border-soft: #212633;
-  --text:        #e7eaf0;
-  --text-dim:    #9aa4b6;
-  --text-faint:  #8893a5;   /* see the prefers-color-scheme block above */
-  --accent:       #8b7cff;
-  --accent-hover: #9d90ff;
-  --accent-soft:  #221d3d;
-  --accent-text:  #0d0f14;
+  --bg:          #151719;
+  --bg-elev:     #1c1e21;
+  --bg-elev2:    #24272b;
+  --bg-inset:    #2c3035;
+  --border:      #454b53;
+  --border-soft: #30353b;
+  --text:        #eeefed;
+  --text-dim:    #aab0b9;
+  --text-faint:  #aab0b9;   /* see the prefers-color-scheme block above */
+  --accent:       #f18b6e;
+  --accent-hover: #ffa58a;
+  --accent-soft:  #392720;
+  --accent-text:  #151719;
   --danger:      #ff6b7a;
   --danger-soft: #2c1519;
-  --danger-text: #0d0f14;
+  --danger-text: #151719;
   --hl-keyword: #d2a8ff;
   --hl-string: #7ee787;
   --hl-number: #79c0ff;
   --hl-title: #ffa657;
   --hl-type: #79c0ff;
   --hl-attr: #d2a8ff;
-  --hl-meta: #9aa4b6;
+  --hl-meta: #aab0b9;
   --ok:          #4ecf92;
   --ok-soft:     #12271d;
   --warn:        #e0a34a;
@@ -221,8 +199,10 @@ h1, h2, h3, h4 {
   margin: 0 0 var(--sp-3);
   font-weight: 650;
   letter-spacing: -0.011em;
-  text-wrap: balance;         /* avoids a single orphaned word on a heading */
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
+h1, h2 { font-family: var(--font-heading); }
 h1 { font-size: var(--step-4); }
 h2 { font-size: var(--step-3); }
 h3 { font-size: var(--step-2); }
@@ -269,7 +249,7 @@ hr {
   border-radius: var(--radius-sm);
 }
 
-::selection { background: var(--accent-soft); color: var(--text); }
+::selection { color: var(--bg); background: var(--accent); }
 
 /* Respect the OS setting. Everything animated goes through --dur, so this
    is the only place motion has to be switched off. */
@@ -517,7 +497,7 @@ label {
   margin-block: clamp(var(--sp-4), 4vh, var(--sp-6));
 }
 .auth-card.wide { max-width: 30rem; }
-.auth-title { font-size: var(--step-2); margin: 0 0 var(--sp-4); }
+.auth-title { font-size: var(--step-4); font-weight: 400; margin: 0 0 var(--sp-4); }
 
 /* The h1 of an application screen (compose, settings) rather than of an
    article. --step-4 is sized for a post title and spends a third of a phone
@@ -683,8 +663,7 @@ input[type="checkbox"], input[type="radio"] {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
-  backdrop-filter: saturate(1.6) blur(10px);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   padding-top: env(safe-area-inset-top);
 }
@@ -708,19 +687,23 @@ input[type="checkbox"], input[type="radio"] {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
-  font-weight: 700;
-  font-size: var(--step-1);
+  font-weight: 400;
+  font-size: 1.5rem;
+  font-family: var(--font-heading);
+  gap: .75rem;
   color: var(--text) !important;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .logo:hover { text-decoration: none; }
 
-.nav-search { flex: 1 1 auto; min-width: 0; max-width: 22rem; }
+.nav-search { position: relative; flex: 1 1 auto; min-width: 0; max-width: 16rem; }
 .nav-search input {
-  background: var(--bg-elev2);
+  background: transparent;
+  border-color: transparent;
   min-height: 2.75rem;
   padding-block: 0.35em;
+  padding-left: 2.5rem;
 }
 
 .nav-links { display: flex; gap: var(--sp-1); align-items: center; margin-left: auto; }
@@ -1007,7 +990,7 @@ footer {
   user-select: none;
 }
 
-.hljs-comment, .hljs-quote { color: var(--text-faint); font-style: italic; }
+.hljs-comment, .hljs-quote { color: var(--text-faint); font-style: normal; }
 .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag,
 .hljs-name, .hljs-strong { color: var(--hl-keyword); font-weight: 600; }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute,
@@ -1020,7 +1003,7 @@ footer {
 .hljs-selector-class, .hljs-selector-id { color: var(--hl-attr); }
 .hljs-meta, .hljs-meta .hljs-keyword { color: var(--hl-meta); }
 .hljs-deletion { color: var(--danger); }
-.hljs-emphasis { font-style: italic; }
+.hljs-emphasis { font-style: normal; }
 
 .post-body mark, mark {
   background: var(--accent-soft);
@@ -1145,3 +1128,38 @@ footer {
   body { background: #fff; color: #000; }
   .card { border: 1px solid #ccc; box-shadow: none; }
 }
+
+/* Editorial identity shared by discovery, reading and account screens. */
+.section-label { font-family: var(--font-mono); font-size: .75rem; line-height: 1.5; font-weight: 500; letter-spacing: .13em; text-transform: uppercase; color: var(--text-dim); margin: 0 0 1.25rem; }
+.brand-mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; background: var(--accent); color: var(--accent-text); font-family: var(--font-heading); font-size: 1.8rem; font-style: italic; line-height: 1; }
+.brand-caption { display: block; font-family: var(--font-mono); font-size: .625rem; line-height: 1.5; color: var(--text-dim); letter-spacing: .1em; text-transform: uppercase; margin-top: .15rem; }
+.nav-search { margin-left: 1.5rem; }
+.nav-search > svg { position: absolute; left: .75rem; top: .8rem; color: var(--text-dim); width: 1.1rem; height: 1.1rem; pointer-events: none; }
+.nav-search input { font-size: .875rem; }
+.nav-links { font-family: var(--font-sans); font-size: .875rem; }
+.nav-links a.router-link-active { background: transparent; color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: .6em; }
+.nav-links a.nav-register { border: 1px solid var(--text); color: var(--bg); background: var(--text); padding-inline: 1rem; margin-inline: .5rem; }
+.nav-links a.nav-register:hover { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.container.journal-container { max-width: var(--wide-width); padding-bottom: 4rem; }
+.text-link { display: inline-flex; align-items: center; gap: .6rem; color: var(--text); font-size: .875rem; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: .3em; min-height: 2.75rem; padding-block: .6rem; }
+.site-footer { max-width: var(--wide-width); margin: 0 auto; padding: 2.5rem 1rem; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 2rem; text-align: left; }
+.footer-brand { font-family: var(--font-heading); font-size: 1.65rem; color: var(--text); text-decoration: none; }
+.footer-brand span { color: var(--accent); }
+.site-footer p { margin: .35rem 0 0; font-size: .875rem; color: var(--text-dim); }
+.footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 1.5rem; font-size: .875rem; }
+.footer-links a { color: var(--text-dim); min-height: 2.75rem; display: inline-flex; align-items: center; }
+.auth-card { border: 0; border-top: 3px solid var(--accent); border-radius: 0; box-shadow: none; background: var(--bg-elev); padding: 2.5rem; margin-top: 2.5rem; max-width: 29rem; }
+.auth-card .section-label { margin-bottom: 2rem; }
+.auth-title { font-size: clamp(2.4rem, 5vw, 3.2rem); letter-spacing: -.045em; }
+.auth-note { color: var(--text-dim); margin-bottom: 2rem; }
+.auth-card input { background: var(--bg); }
+.reader-container .reader-article { background: transparent; border: 0; box-shadow: none; padding: 1.5rem 0; }
+.reader-container .post-title { font-family: var(--font-heading); font-size: clamp(2.2rem, 4.5vw, 3.6rem); font-weight: 400; letter-spacing: -.045em; line-height: 1.08; margin-block: 1.5rem; }
+.reader-container .post-head { border-bottom: 1px solid var(--border); padding-bottom: 1.5rem; }
+.reader-container .post-body { line-height: var(--reading-line-height, 1.85); }
+.post-card-skeleton { background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; padding: 2rem 0; }
+.post-meta { font-family: var(--font-mono); }
+select { appearance: none; padding-right: 2.5rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23808791' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 1rem center; }
+@media (max-width: 70rem) { :root { --nav-h: 4.5rem; } .logo { font-size: 1.4rem; } }
+@media (max-width: 680px) { .site-footer { flex-direction: column; align-items: flex-start; gap: .75rem; padding-bottom: 2rem; } body.has-tabbar .site-footer { padding-bottom: calc(var(--tabbar-h) + 1.5rem); } .footer-links { gap: 1.25rem; } .auth-card { padding: 2rem 1.25rem; margin-top: 1rem; } }
+@media print { .site-footer { display: none; } }

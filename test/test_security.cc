@@ -481,3 +481,20 @@ DROGON_TEST(Security_StaticHtmlHasSecurityHeaders)
         CHECK(!resp->getHeader("Content-Security-Policy").empty());
     });
 }
+
+DROGON_TEST(Security_WritesOnPublicRoutesCannotBeStored)
+{
+    auto client = HttpClient::newHttpClient(testBaseUrl());
+    for (const auto& path : {"/users/profile", "/posts/preview"}) {
+        auto req = jsonPost(path, Json::objectValue);
+        req->setMethod(std::string(path) == "/users/profile" ? Put : Post);
+        req->addHeader("Origin", "https://attacker.example.test");
+        client->sendRequest(req, [TEST_CTX](ReqResult result, const HttpResponsePtr& resp) {
+            REQUIRE(result == ReqResult::Ok);
+            REQUIRE(resp);
+            CHECK(resp->getStatusCode() == k403Forbidden);
+            CHECK(resp->getHeader("Cache-Control") == "private, no-store");
+            CHECK(resp->getHeader("Vary").find("Cookie") != std::string::npos);
+        });
+    }
+}

@@ -41,7 +41,7 @@
     "built_with": "Construit cu"
   },
   "meta": {
-    "default_description": "Articole, comentarii și mesaje — backend C++ Drogon și interfață Vue 3."
+    "default_description": "Un jurnal personal despre software, infrastructură și detaliile din spatele lucrurilor construite."
   },
   "pages": {
     "default": "Blogul lui Micu",
@@ -82,7 +82,7 @@
     "join": "Intră în conversație",
     "tab_popular": "Cele mai apreciate",
     "tab_discussed": "Cele mai discutate",
-    "filters": "Explorează articole",
+    "filters": "Filtre",
     "topic": "Subiect",
     "all_topics": "Toate subiectele",
     "period": "Publicate",
@@ -139,5 +139,25 @@
     "top": "Înapoi sus",
     "comments_error": "Comentariile nu au putut fi încărcate.",
     "retry_comments": "Reîncarcă comentariile"
+  },
+  "journal": {
+    "brand_caption": "Un jurnal independent",
+    "heading": "Software, sisteme",
+    "heading_emphasis": "și alte preocupări.",
+    "eyebrow": "Însemnări de la masa de lucru",
+    "intro": "Cod, infrastructură și detalii pe care le descoperi doar construind lucruri.",
+    "latest": "Din jurnal",
+    "about_label": "Dincolo de cuvinte",
+    "about_heading": "Un loc pentru idei în lucru.",
+    "about_text": "Însemnări din lucrul cu software. Unele idei încheiate, altele încă deschise. Și ale tale își au locul aici.",
+    "topics_label": "Caută după subiect",
+    "rss_heading": "Urmărește fluxul.",
+    "rss_text": "Articole noi în cititorul RSS. Fără un algoritm la mijloc.",
+    "footer_note": "Un jurnal personal. O conversație deschisă.",
+    "read_article": "Citește articolul",
+    "unknown_author": "Autor necunoscut",
+    "empty_title": "O pagină albă, deocamdată.",
+    "empty_topics": "Subiectele vor apărea odată cu primele articole.",
+    "auth_note": "Locul tău pentru scris, articole salvate și discuții."
   }
 }

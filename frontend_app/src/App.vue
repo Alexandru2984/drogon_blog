@@ -10,6 +10,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import ToastList            from '@/components/ToastList.vue'
 import LocaleSwitcher       from '@/components/LocaleSwitcher.vue'
 import ThemeToggle          from '@/components/ThemeToggle.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import AccountMenu          from '@/components/AccountMenu.vue'
 import { clearPageMeta, pageMetaOverride } from '@/composables/usePageMeta'
 
@@ -209,9 +210,10 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
 
   <nav class="navbar" :aria-label="$t('a11y.primary_navigation')">
     <div class="navbar-inner">
-      <router-link to="/" class="logo">✦ Micu's Blog</router-link>
+      <router-link to="/" class="logo"><span class="brand-mark" aria-hidden="true">m.</span><span>Micu's Blog<span class="brand-caption">{{ $t('journal.brand_caption') }}</span></span></router-link>
 
       <form class="nav-search" role="search" @submit.prevent="submitSearch">
+        <AppIcon name="search" />
         <input
           v-model="searchInput"
           type="search"
@@ -254,7 +256,7 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
         </template>
         <template v-else>
           <router-link to="/login">{{ $t('nav.login') }}</router-link>
-          <router-link to="/register">{{ $t('nav.register') }}</router-link>
+          <router-link to="/register" class="nav-register">{{ $t('nav.register') }}</router-link>
         </template>
         <ThemeToggle />
         <LocaleSwitcher />
@@ -267,7 +269,7 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
         :aria-label="$t('a11y.open_menu')"
         @click="drawerOpen = !drawerOpen"
       >
-        <span aria-hidden="true">☰</span>
+        <AppIcon name="menu" />
         <span v-if="isAuthed && (unread + unreadNotifs) > 0" class="nav-toggle-dot" aria-hidden="true"></span>
       </button>
     </div>
@@ -330,13 +332,13 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
     </div>
   </template>
 
-  <main id="main" class="container" :class="{ wide: route.meta?.wide }" tabindex="-1">
+  <main id="main" class="container" :class="{ wide: route.meta?.wide, 'journal-container': route.name === 'home', 'reader-container': route.name === 'post' }" tabindex="-1">
     <RouterView />
   </main>
 
-  <footer>
-    &copy; {{ currentYear }} Micu's Blog — {{ $t('footer.built_with') }}
-    <a href="https://drogon.org" target="_blank" rel="noopener">Drogon</a>
+  <footer class="site-footer">
+    <div><router-link to="/" class="footer-brand">Micu's Blog<span>.</span></router-link><p>{{ $t('journal.footer_note') }}</p></div>
+    <div class="footer-links"><router-link to="/tags">{{ $t('feed.popular_tags') }}</router-link><a href="/feed.xml">RSS</a><a href="https://drogon.org" target="_blank" rel="noopener">Drogon</a><span>&copy; {{ currentYear }}</span></div>
   </footer>
 
   <!-- Primary destinations within thumb reach on a phone. Signed-in only:
@@ -344,25 +346,25 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
        bar would just eat screen height. -->
   <nav v-if="isAuthed" class="tabbar" :aria-label="$t('a11y.mobile_navigation')">
     <router-link to="/" active-class="" exact-active-class="router-link-active">
-      <span class="ico" aria-hidden="true">🏠</span>
+      <AppIcon name="home" />
       <span class="tab-label">{{ $t('nav.feed') }}</span>
     </router-link>
     <router-link to="/posts/new">
-      <span class="ico" aria-hidden="true">✍️</span>
+      <AppIcon name="write" />
       <span class="tab-label">{{ $t('nav.new_post') }}</span>
     </router-link>
     <router-link :to="{ name: 'notifications' }" :aria-label="$t('nav.notifications')">
-      <span class="ico" aria-hidden="true">🔔</span>
+      <AppIcon name="bell" />
       <span class="tab-label">{{ $t('nav.alerts') }}</span>
       <span v-if="unreadNotifs" class="nav-badge">{{ unreadNotifs > 99 ? '99+' : unreadNotifs }}</span>
     </router-link>
     <router-link to="/messages">
-      <span class="ico" aria-hidden="true">💬</span>
+      <AppIcon name="message" />
       <span class="tab-label">{{ $t('nav.messages') }}</span>
       <span v-if="unread" class="nav-badge">{{ unread > 99 ? '99+' : unread }}</span>
     </router-link>
     <router-link :to="{ name: 'profile', params: { id: user!.id } }">
-      <span class="ico" aria-hidden="true">👤</span>
+      <AppIcon name="user" />
       <span class="tab-label">{{ user!.username }}</span>
     </router-link>
   </nav>

@@ -411,7 +411,13 @@ void applyResponsePolicy(const drogon::HttpRequestPtr& req,
              path.compare(0, family.size(), family) == 0 &&
              path[family.size()] == '/');
     };
-    if (in("/auth") || in("/account") || in("/messages") ||
+    const auto method = req->method();
+    const bool write = method != drogon::Get && method != drogon::Head &&
+                       method != drogon::Options;
+    // Mutation responses can contain private fields even on public route
+    // families (e.g. PUT /users/profile returns the account email).
+    if (write || in("/posts/drafts") ||
+        in("/auth") || in("/account") || in("/messages") ||
         in("/notifications") || in("/bookmarks") ||
         in("/moderation") || in("/feed/following")) {
         resp->addHeader("Cache-Control", "private, no-store");
@@ -560,9 +566,38 @@ void registerAdvices()
                     applyResponsePolicy(req, resp);
                     return resp;
                 }
+                // Sync advice runs before Drogon resolves the session. Do
+                // its binding check at pre-routing, after this cheap check.
+                req->getAttributes()->insert("csrf_requires_session", true);
             }
 
             return nullptr; // continue to handler
+        });
+
+    drogon::app().registerPreRoutingAdvice(
+        [](const drogon::HttpRequestPtr& req,
+           drogon::AdviceCallback&& reject,
+           drogon::AdviceChainCallback&& next) {
+            if (!req->getAttributes()->find("csrf_requires_session")) {
+                next();
+                return;
+            }
+            // The cookie transports a synchronizer token; cookie/header
+            // equality alone also accepts a token from another login.
+            const auto session = req->session();
+            const auto token = session
+                ? session->getOptional<std::string>("csrf_token").value_or("")
+                : std::string{};
+            if (token.empty() || !constTimeEq(token, req->getHeader("X-CSRF-Token"))) {
+                Json::Value body;
+                body["error"] = "Invalid or missing CSRF token";
+                auto resp = drogon::HttpResponse::newHttpJsonResponse(body);
+                resp->setStatusCode(drogon::k403Forbidden);
+                applyResponsePolicy(req, resp);
+                reject(resp);
+                return;
+            }
+            next();
         });
 
     // Pre-sending also covers static files and early advice rejections.

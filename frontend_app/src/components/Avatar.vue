@@ -41,7 +41,7 @@ const initial = computed(() => {
   justify-content: center;
   font-size: 0.78rem;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-dim);
   user-select: none;
 }
 .avatar.sm { font-size: 0.68rem; }

@@ -15,6 +15,10 @@ A full-stack blog platform built around a modern C++ HTTP backend and a Vue 3 SP
 The [roadmap](docs/product/ROADMAP.md) and [security review](docs/product/SECURITY-AUDIT-2026-11-16.md)
 record completed work, evidence and remaining operational checks.
 
+The [5 December redesign and security review](docs/product/SECURITY-AUDIT-2026-12-05.md)
+records the current local redesign, WebSocket parser hardening, session-bound
+CSRF, draft cache policy and dependency updates, with verification and rollout limits.
+
 - Public discovery with most-liked/most-discussed sorting, topic, publication
   period and reading-time filters; filters survive reload through the URL.
 - Reading preferences, focus mode, print layout and protection against stale
@@ -155,6 +159,10 @@ cd frontend_app
 npm install
 npm run build        # outputs to ../public/
 ```
+
+For frontend development, start a disposable backend on port 18092, then run
+`npm run dev`. Override its address with `BLOG_DEV_BACKEND` when necessary.
+The dev proxy defaults to 18092 because port 8092 is production on the deployment host.
 
 ### Run
 
