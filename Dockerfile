@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
 # ---------- Stage 1: build the frontend ----------
-FROM node:26-alpine@sha256:aadf416b2cdce311a8811ba3f0608a61b77dbf997500e2eafe781b51f6a0b019 AS frontend
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend
 WORKDIR /app
 COPY frontend_app/package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -17,7 +17,7 @@ RUN npm run build
 # The surface we depend on (registerSyncAdvice, runOnQuit,
 # HttpResponsePtr-returning sync advice) landed in 1.9.x and isn't in the
 # Ubuntu noble apt package (1.8.7).
-FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca03082da254 AS drogon-builder
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS drogon-builder
 ARG DEBIAN_FRONTEND=noninteractive
 ARG DROGON_VERSION=v1.9.14
 ARG DROGON_COMMIT=3aae769cc405cf5abb9d477675c6430924f02c7c
@@ -45,7 +45,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 # ---------- Stage 3: build the C++ backend ----------
 # Same base as the drogon-builder so libstdc++ ABI matches at link time;
 # multi-arch via the Ubuntu base + Drogon-from-source above.
-FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca03082da254 AS backend
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS backend
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config cmake \
@@ -76,7 +76,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 # ---------- Stage 4: runtime ----------
 # Match the build base (Ubuntu 24.04) so libstdc++ matches; libdrogon is
 # statically linked, so we only need the third-party shared deps.
-FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca03082da254 AS runtime
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
         ca-certificates \
