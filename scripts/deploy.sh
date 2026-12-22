@@ -103,7 +103,9 @@ elif [[ -x "$BIN" ]]; then
     cp -p "$BIN" "$PREV"
 fi
 
-if ! cmake --build build --target blog -j"$(nproc)"; then
+# Configure first: the source lists come from the directories, and a plain
+# build does not notice a file that was added since the last configure.
+if ! cmake -S . -B build >/dev/null || ! cmake --build build --target blog -j"$(nproc)"; then
     log "❌ build failed — the running server was left alone"
     exit 1
 fi
