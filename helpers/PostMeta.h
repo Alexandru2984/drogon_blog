@@ -51,7 +51,7 @@ inline constexpr std::size_t kMaxTagsPerPost = 8;
 // tag sync should fail the whole write. It should not: a post that saved
 // but lost its tags is recoverable by editing, a post that refused to save
 // is lost.
-bool syncPostTags(const drogon::orm::DbClientPtr& db,
+void syncPostTags(const drogon::orm::DbClientPtr& db,
                   int postId,
                   const std::vector<Tag>& tags);
 

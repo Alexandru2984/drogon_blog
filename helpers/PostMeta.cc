@@ -111,39 +111,29 @@ std::vector<Tag> parseTags(const Json::Value& value)
     return out;
 }
 
-bool syncPostTags(const DbClientPtr& db, int postId, const std::vector<Tag>& tags)
+void syncPostTags(const DbClientPtr& db, int postId, const std::vector<Tag>& tags)
 {
-    try {
-        // Drop associations first, then re-add. Simpler than diffing, and
-        // the row count is bounded by kMaxTagsPerPost so there is nothing
-        // to gain from being cleverer.
-        db->execSqlSync("DELETE FROM post_tags WHERE post_id = $1", postId);
+    // Drop associations first, then re-add. Simpler than diffing, and the row
+    // count is bounded by kMaxTagsPerPost. Errors propagate so the caller's
+    // transaction rolls back: swallowing them here used to leave a post with
+    // its old tags deleted and the new ones missing.
+    db->execSqlSync("DELETE FROM post_tags WHERE post_id = $1", postId);
 
-        for (const auto& t : tags) {
-            // ON CONFLICT DO UPDATE rather than DO NOTHING: DO NOTHING
-            // returns no row, so we would need a second SELECT to learn the
-            // id. Updating slug to itself is a no-op that still returns it.
-            // The label is deliberately NOT overwritten — the first author
-            // to use a tag sets how it is displayed, and letting every
-            // subsequent post rewrite it means the tag's name flickers.
-            auto r = db->execSqlSync(
-                "INSERT INTO tags (slug, label) VALUES ($1, $2) "
-                "ON CONFLICT (slug) DO UPDATE SET slug = EXCLUDED.slug "
-                "RETURNING id",
-                t.slug, t.label);
-            if (r.empty()) continue;
-            const int tagId = r[0]["id"].as<int>();
-
-            db->execSqlSync(
-                "INSERT INTO post_tags (post_id, tag_id) VALUES ($1, $2) "
-                "ON CONFLICT DO NOTHING",
-                postId, tagId);
-        }
-        return true;
-    } catch (const DrogonDbException& e) {
-        LOG_ERROR << "DB Error (syncPostTags, post " << postId << "): "
-                  << e.base().what();
-        return false;
+    for (const auto& t : tags) {
+        // ON CONFLICT DO UPDATE rather than DO NOTHING: DO NOTHING returns no
+        // row, so we would need a second SELECT to learn the id. The label is
+        // deliberately NOT overwritten — the first author to use a tag sets
+        // how it is displayed, and letting every subsequent post rewrite it
+        // means the tag's name flickers.
+        const auto r = db->execSqlSync(
+            "INSERT INTO tags (slug, label) VALUES ($1, $2) "
+            "ON CONFLICT (slug) DO UPDATE SET slug = EXCLUDED.slug "
+            "RETURNING id",
+            t.slug, t.label);
+        db->execSqlSync(
+            "INSERT INTO post_tags (post_id, tag_id) VALUES ($1, $2) "
+            "ON CONFLICT DO NOTHING",
+            postId, r[0]["id"].as<int>());
     }
 }
 

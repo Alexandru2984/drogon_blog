@@ -3,6 +3,7 @@
 #include "../models/Users.h"
 #include "../models/Likes.h"
 #include "../helpers/AuditLog.h"
+#include "../helpers/Db.h"
 #include "../helpers/HttpCache.h"
 #include "../helpers/Markdown.h"
 #include "../helpers/Notifications.h"
@@ -946,21 +947,23 @@ void PostController::createPost(const HttpRequestPtr &req,
                 scheduledAt = publishAtRaw;
             }
 
-            auto ins = dbClient->execSqlSync(
-                "INSERT INTO posts (user_id, title, content, content_html, "
-                "                   reading_minutes, excerpt, published_at, scheduled_at) "
-                "VALUES ($1, $2, $3, $4, $5::int, $6, "
-                "        CASE WHEN $7::bool OR $8::timestamptz IS NOT NULL "
-                "             THEN NULL ELSE now() END, "
-                "        $8::timestamptz) "
-                "RETURNING id, created_at, published_at, scheduled_at",
-                userId, title, content, contentHtml,
-                readingMinutes, excerpt, asDraft, scheduledAt);
-
+            Result ins(nullptr);
+            db::inTransaction(dbClient, [&](const DbClientPtr& tx) {
+                ins = tx->execSqlSync(
+                    "INSERT INTO posts (user_id, title, content, content_html, "
+                    "                   reading_minutes, excerpt, published_at, scheduled_at) "
+                    "VALUES ($1, $2, $3, $4, $5::int, $6, "
+                    "        CASE WHEN $7::bool OR $8::timestamptz IS NOT NULL "
+                    "             THEN NULL ELSE now() END, "
+                    "        $8::timestamptz) "
+                    "RETURNING id, created_at, published_at, scheduled_at",
+                    userId, title, content, contentHtml,
+                    readingMinutes, excerpt, asDraft, scheduledAt);
+                post_meta::syncPostTags(tx, ins[0]["id"].as<int>(), tags);
+            });
             const int  newId         = ins[0]["id"].as<int>();
             const bool isDraftResult = ins[0]["published_at"].isNull();
             const bool scheduled     = !ins[0]["scheduled_at"].isNull();
-            post_meta::syncPostTags(dbClient, newId, tags);
 
             if (!isDraftResult) {
                 notifications::emitNewPostToFollowers(dbClient, userId, newId);
@@ -1256,52 +1259,67 @@ void PostController::updatePost(const HttpRequestPtr &req,
                 modelChanged = true;
             }
 
-            if (modelChanged) mapper.update(post);
+            bool isDraft   = false;
+            bool published = false;
+            // One transaction: a failure part-way must not leave the new text
+            // under the old tags, or a draft published without its edit.
+            db::inTransaction(dbClient, [&](const DbClientPtr& tx) {
+                const auto state = tx->execSqlSync(
+                    "SELECT published_at IS NULL AS draft, "
+                    "       hidden_at IS NOT NULL AS hidden "
+                    "  FROM posts WHERE id = $1 FOR UPDATE", postId);
+                if (state.empty()) throw UnexpectedRows("post is gone");
+                isDraft = state[0]["draft"].as<bool>();
+                const bool hidden = state[0]["hidden"].as<bool>();
 
-            if (json->isMember("content")) {
-                const std::string& c = post.getValueOfContent();
-                dbClient->execSqlSync(
-                    "UPDATE posts SET reading_minutes = $2::int, excerpt = $3 WHERE id = $1",
-                    postId, post_meta::estimateReadingMinutes(c),
-                    post_meta::makeExcerpt(c));
-            }
+                if (modelChanged)
+                    Mapper<drogon_model::blog_db::Posts>(tx).update(post);
+                if (json->isMember("content")) {
+                    const std::string& c = post.getValueOfContent();
+                    tx->execSqlSync(
+                        "UPDATE posts SET reading_minutes = $2::int, excerpt = $3 "
+                        " WHERE id = $1",
+                        postId, post_meta::estimateReadingMinutes(c),
+                        post_meta::makeExcerpt(c));
+                }
+                if (json->isMember("tags")) {
+                    post_meta::syncPostTags(
+                        tx, postId, post_meta::parseTags((*json)["tags"]));
+                }
 
-            bool isDraft = post_meta::isDraft(dbClient, postId);
-            if (scheduledAt.has_value()) {
-                dbClient->execSqlSync(
-                    "UPDATE posts SET published_at = NULL, scheduled_at = $2::timestamptz "
-                    "WHERE id = $1",
-                    postId, *scheduledAt);
-                isDraft = true;
-            } else {
+                if (scheduledAt.has_value()) {
+                    tx->execSqlSync(
+                        "UPDATE posts SET published_at = NULL, "
+                        "                 scheduled_at = $2::timestamptz "
+                        " WHERE id = $1",
+                        postId, *scheduledAt);
+                    isDraft = true;
+                    return;
+                }
+                // An empty publish_at cancels a schedule.
                 if (hasPublishAt) {
-                    dbClient->execSqlSync(
+                    tx->execSqlSync(
                         "UPDATE posts SET scheduled_at = NULL WHERE id = $1",
                         postId);
                 }
-                if (json->isMember("draft") && (*json)["draft"].isBool()) {
-                    const bool wantDraft = (*json)["draft"].asBool();
-                    if (wantDraft && !isDraft) {
-                        dbClient->execSqlSync(
-                            "UPDATE posts SET published_at = NULL, scheduled_at = NULL "
-                            "WHERE id = $1", postId);
-                        isDraft = true;
-                    } else if (!wantDraft && isDraft) {
-                        dbClient->execSqlSync(
-                            "UPDATE posts SET published_at = COALESCE(published_at, now()), "
-                            "                 scheduled_at = NULL "
-                            "WHERE id = $1", postId);
-                        isDraft = false;
-                        notifications::emitNewPostToFollowers(
-                            dbClient, userId, postId);
-                    }
+                if (!(*json)["draft"].isBool()) return;
+                const bool wantDraft = (*json)["draft"].asBool();
+                if (wantDraft && !isDraft) {
+                    tx->execSqlSync(
+                        "UPDATE posts SET published_at = NULL, scheduled_at = NULL "
+                        " WHERE id = $1", postId);
+                    isDraft = true;
+                } else if (!wantDraft && isDraft) {
+                    tx->execSqlSync(
+                        "UPDATE posts SET published_at = now(), scheduled_at = NULL "
+                        " WHERE id = $1", postId);
+                    isDraft = false;
+                    // Followers are not told about a post a moderator hid.
+                    published = !hidden;
                 }
-            }
-
-            if (json->isMember("tags")) {
-                post_meta::syncPostTags(dbClient, postId,
-                                        post_meta::parseTags((*json)["tags"]));
-            }
+            });
+            if (published)
+                notifications::emitNewPostToFollowers(dbClient, userId, postId);
 
             const auto stateRow = dbClient->execSqlSync(
                 "SELECT published_at, scheduled_at FROM posts WHERE id = $1",
