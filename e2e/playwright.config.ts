@@ -40,6 +40,14 @@ export default defineConfig({
     actionTimeout:  10_000,
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', use: {
+      ...devices['Desktop Chrome'],
+      // Only the stack under test is reachable. The page loads the site's own
+      // analytics script, so an open network counted every run as visits and
+      // tied the suite to a server that has nothing to do with it.
+      launchOptions: { args: [
+        `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${target.hostname}, EXCLUDE 127.0.0.1`,
+      ] },
+    } },
   ],
 })
