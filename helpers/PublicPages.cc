@@ -144,7 +144,7 @@ std::string firstImage(const std::string& html, const std::string& origin)
     const auto at = html.find(kTag);
     if (at == std::string::npos) return {};
     const auto from = at + kTag.size();
-    const auto src  = html.substr(from, html.find('"', from) - from);
+    auto src  = html.substr(from, html.find('"', from) - from);
     if (src.rfind("https://", 0) == 0 || src.rfind("http://", 0) == 0) return src;
     if (src.size() > 1 && src[0] == '/' && src[1] != '/') return xmlEscape(origin) + src;
     return {};
