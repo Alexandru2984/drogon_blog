@@ -207,7 +207,8 @@
     "unknown_author": "Unknown author",
     "empty_title": "A blank page, for now.",
     "empty_topics": "Topics will appear as articles are published.",
-    "auth_note": "Your place to write, save articles, and join the discussion."
+    "auth_note": "Your place to write, save articles, and join the discussion.",
+    "archive": "All articles"
   },
   "comments": {
     "heading": "Comments ({n})",

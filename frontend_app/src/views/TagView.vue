@@ -42,6 +42,7 @@ watch(() => props.slug, (s) => load(s))
     <router-link :to="{ name: 'tags' }" class="link-action">
       <span aria-hidden="true">←</span> {{ $t('feed.all_tags') }}
     </router-link>
+    <a :href="`/feed.xml?tag=${encodeURIComponent(slug)}`" class="link-action">RSS</a>
   </header>
 
   <template v-if="loading">

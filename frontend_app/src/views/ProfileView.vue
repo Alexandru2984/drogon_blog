@@ -214,6 +214,7 @@ async function resendVerification() {
       </div>
       <div class="row tight profile-head-actions">
         <button v-if="isMe && !editing" class="ghost" @click="startEditing">{{ $t('profile.edit') }}</button>
+        <a v-if="!isMe" :href="`/feed.xml?author=${id}`" class="btn ghost">RSS</a>
         <router-link
           v-if="!isMe && auth.isAuthed"
           :to="{ name: 'messages', query: { user: id } }"

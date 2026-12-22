@@ -207,7 +207,8 @@
     "unknown_author": "Autor necunoscut",
     "empty_title": "O pagină albă, deocamdată.",
     "empty_topics": "Subiectele vor apărea odată cu primele articole.",
-    "auth_note": "Locul tău pentru scris, articole salvate și discuții."
+    "auth_note": "Locul tău pentru scris, articole salvate și discuții.",
+    "archive": "Toate articolele"
   },
   "comments": {
     "heading": "Comentarii ({n})",

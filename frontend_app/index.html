@@ -27,7 +27,10 @@
          /preview/posts/{id}, which the backend renders with per-post tags;
          these cover every other route, which would otherwise share as a
          bare URL with no title. -->
+    <link rel="canonical" href="https://blog.micutu.com/" />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://blog.micutu.com/" />
+    <meta property="og:image" content="https://blog.micutu.com/icons/icon-512.png" />
     <meta property="og:site_name" content="Micu's Blog" />
     <meta property="og:title" content="Micu's Blog" />
     <meta property="og:description" content="A personal journal about software, infrastructure, and the details behind building things." />
@@ -39,6 +42,9 @@
   </head>
   <body>
     <div id="app"></div>
+    <noscript>
+      <p>This app needs JavaScript. Every article can also be read without it: <a href="/preview/archive">all articles</a>.</p>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

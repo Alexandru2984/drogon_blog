@@ -352,7 +352,7 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
 
   <footer class="site-footer">
     <div><router-link to="/" class="footer-brand">Micu's Blog<span>.</span></router-link><p>{{ $t('journal.footer_note') }}</p></div>
-    <div class="footer-links"><router-link to="/tags">{{ $t('feed.popular_tags') }}</router-link><a href="/feed.xml">RSS</a><a href="https://drogon.org" target="_blank" rel="noopener">Drogon</a><span>&copy; {{ currentYear }}</span></div>
+    <div class="footer-links"><router-link to="/tags">{{ $t('feed.popular_tags') }}</router-link><a href="/preview/archive">{{ $t('journal.archive') }}</a><a href="/feed.xml">RSS</a><a href="https://drogon.org" target="_blank" rel="noopener">Drogon</a><span>&copy; {{ currentYear }}</span></div>
   </footer>
 
   <!-- Primary destinations within thumb reach on a phone. Signed-in only:
