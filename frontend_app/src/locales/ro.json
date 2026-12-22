@@ -579,7 +579,8 @@
     "unhide_post": "Arată din nou articolul",
     "unhide_comment": "Arată din nou comentariul",
     "unban": "Ridică suspendarea",
-    "apply": "Aplică"
+    "apply": "Aplică",
+    "author": "Scris de"
   },
   "msg": {
     "no_user": "Utilizatorul nu există",

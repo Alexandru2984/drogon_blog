@@ -3,6 +3,7 @@
 #include <drogon/HttpClient.h>
 
 #include "../helpers/Roles.h"
+#include "SyncClient.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -391,4 +392,53 @@ DROGON_TEST(Moderation_SuspendedAccountCannotWriteButCanRead)
                         });
                 });
         });
+}
+
+namespace {
+
+HttpResponsePtr fileReport(test_support::SyncClient& c, const char* type, int id)
+{
+    Json::Value b;
+    b["target_type"] = type;
+    b["target_id"]   = id;
+    b["reason"]      = "spam";
+    return c.post("/reports", b);
+}
+
+} // namespace
+
+// The author can rewrite or delete the text before a moderator gets to it,
+// so the queue has to keep what was reported and by whom it was written.
+DROGON_TEST(Moderation_ReportsKeepWhatWasReported)
+{
+    test_support::SyncClient author, reporter, staff;
+    REQUIRE(author.signUp("rs_a_" + test_support::unique()));
+    REQUIRE(reporter.signUp("rs_b_" + test_support::unique()));
+    REQUIRE(staff.signUp("rs_c_" + test_support::unique()));
+    promote(staff.username, "moderator");
+
+    const int post  = author.publish("Bad title", "Bad text");
+    const int draft = author.publish("Secret plan", "Nobody saw this", true);
+    REQUIRE(post > 0);
+    REQUIRE(draft > 0);
+
+    CHECK(fileReport(reporter, "post", post)->getStatusCode() == k201Created);
+    CHECK(fileReport(reporter, "user", author.id)->getStatusCode() == k201Created);
+    // A draft answers exactly like an id that was never used.
+    const auto hidden = fileReport(reporter, "post", draft);
+    const auto absent = fileReport(reporter, "post", 2000000000);
+    CHECK(hidden->getStatusCode() == k404NotFound);
+    CHECK(hidden->getStatusCode() == absent->getStatusCode());
+    CHECK(std::string(hidden->getBody()) == std::string(absent->getBody()));
+
+    CHECK(author.del("/posts/" + std::to_string(post))->getStatusCode() == k200OK);
+    const auto queue = (*staff.get("/admin/reports?status=open")->getJsonObject())["reports"];
+    bool seen = false;
+    for (const auto& r : queue) {
+        if (r["target_type"].asString() != "post" || r["target_id"].asInt() != post) continue;
+        seen = true;
+        CHECK(r["snapshot"].asString() == "Bad title\n\nBad text");
+        CHECK(r["target_user"]["username"].asString() == author.username);
+    }
+    CHECK(seen);
 }

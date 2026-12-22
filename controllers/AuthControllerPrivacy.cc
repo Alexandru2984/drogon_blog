@@ -542,6 +542,16 @@ void AuthController::deleteAccount(
                         "DELETE FROM notification_mutes WHERE user_id = $1");
                     counts["reports"] = del(
                         "DELETE FROM reports WHERE reporter_id = $1");
+                    // Reports about them stay, as somebody else's statement,
+                    // but not the copy of what this person wrote.
+                    counts["report_snapshots"] = del(
+                        "UPDATE reports SET snapshot = '' "
+                        " WHERE target_user_id = $1 AND snapshot <> ''");
+                    // The one kind of audit entry that names an address.
+                    counts["audit_emails"] = del(
+                        "UPDATE audit_log "
+                        "   SET metadata = metadata - 'old_email' - 'new_email' "
+                        " WHERE actor_id = $1 AND action = 'profile.email.change'");
                     counts["reset_tokens"] = del(
                         "DELETE FROM password_reset_tokens WHERE user_id = $1");
                     counts["totp_secrets"] = del(

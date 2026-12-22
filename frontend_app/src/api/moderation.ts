@@ -13,6 +13,10 @@ export interface Report {
   status: ReportStatus
   created_at: string
   reporter: string
+  // What was reported, as it read at that moment. Empty for old reports and
+  // for the words of an account that has since been erased.
+  snapshot: string
+  target_user?: { id: number; username: string }
   // For a comment report, the post the comment is on. Absent for other
   // targets, or when the comment has since been deleted outright.
   post_id?: number

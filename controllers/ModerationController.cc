@@ -50,18 +50,26 @@ bool validReason(const std::string& r)
            r == "sexual" || r == "other";
 }
 
-// Confirms the reported thing exists before a row is written. Without it
-// the queue fills with reports against ids that were never real, and the
-// endpoint doubles as a way to probe which ids exist — the answer here is
-// the same 404 either way.
-bool targetExists(const std::string& type, int id)
+// The reported item as a reader can see it now, with its author. No row when
+// there is no such item or it is not public: answering differently for a
+// draft or a hidden post would tell the reporter that it exists, and copying
+// one into the queue would show moderators text nobody published.
+Result reportedItem(const std::string& type, int id)
 {
-    auto db = drogon::app().getDbClient();
     const char* sql =
-        type == "post"    ? "SELECT 1 FROM posts    WHERE id = $1" :
-        type == "comment" ? "SELECT 1 FROM comments WHERE id = $1" :
-                            "SELECT 1 FROM users    WHERE id = $1";
-    return !db->execSqlSync(sql, id).empty();
+        type == "post"
+            ? "SELECT user_id, left(title || E'\\n\\n' || content, 4000) AS snapshot "
+              "  FROM posts "
+              " WHERE id = $1 AND hidden_at IS NULL AND published_at IS NOT NULL"
+        : type == "comment"
+            ? "SELECT c.user_id, left(c.content, 4000) AS snapshot "
+              "  FROM comments c JOIN posts p ON p.id = c.post_id "
+              " WHERE c.id = $1 AND c.hidden_at IS NULL AND c.deleted_at IS NULL "
+              "   AND p.hidden_at IS NULL AND p.published_at IS NOT NULL"
+            : "SELECT id AS user_id, "
+              "       left(concat_ws(E'\\n', username, bio, website), 4000) AS snapshot "
+              "  FROM users WHERE id = $1 AND deleted_at IS NULL";
+    return drogon::app().getDbClient()->execSqlSync(sql, id);
 }
 
 // Shared body for the four hide/unhide endpoints, which differ only in
@@ -169,7 +177,8 @@ void ModerationController::createReport(
     workers::offload(workers::Pool::Auth, callback,
         [req, callback, userIdOpt, type, target, reason, detail] {
             try {
-                if (!targetExists(type, target)) {
+                const auto item = reportedItem(type, target);
+                if (item.empty()) {
                     callback(jsonError(k404NotFound, "No such item"));
                     return;
                 }
@@ -182,11 +191,13 @@ void ModerationController::createReport(
                 // otherwise just invites a retry.
                 const auto r = db->execSqlSync(
                     "INSERT INTO reports (reporter_id, target_type, target_id, "
-                    "                     reason, detail) "
-                    "VALUES ($1, $2, $3, $4, $5) "
+                    "                     reason, detail, snapshot, target_user_id) "
+                    "VALUES ($1, $2, $3, $4, $5, $6, $7) "
                     "ON CONFLICT DO NOTHING "
                     "RETURNING id",
-                    *userIdOpt, type, target, reason, detail);
+                    *userIdOpt, type, target, reason, detail,
+                    item[0]["snapshot"].as<std::string>(),
+                    item[0]["user_id"].as<int>());
 
                 Json::Value meta;
                 meta["target_type"] = type;
@@ -233,10 +244,13 @@ void ModerationController::listReports(
                 const auto r = db->execSqlSync(
                     "SELECT r.id, r.target_type, r.target_id, r.reason, "
                     "       r.detail, r.status, r.created_at, "
+                    "       r.snapshot, r.target_user_id, "
+                    "       a.username AS target_username, "
                     "       u.username AS reporter, "
                     "       c.post_id  AS comment_post_id "
                     "  FROM reports r "
                     "  LEFT JOIN users u ON u.id = r.reporter_id "
+                    "  LEFT JOIN users a ON a.id = r.target_user_id "
                     // A comment has no page of its own; its post does. Without
                     // this the queue could name a reported comment but not
                     // show a moderator where it is.
@@ -259,6 +273,12 @@ void ModerationController::listReports(
                     e["created_at"]  = row["created_at"].as<std::string>();
                     e["reporter"]    = row["reporter"].isNull()
                                           ? "" : row["reporter"].as<std::string>();
+                    e["snapshot"]    = row["snapshot"].as<std::string>();
+                    if (!row["target_username"].isNull()) {
+                        e["target_user"]["id"] = row["target_user_id"].as<int>();
+                        e["target_user"]["username"] =
+                            row["target_username"].as<std::string>();
+                    }
                     if (!row["comment_post_id"].isNull()) {
                         e["post_id"] = row["comment_post_id"].as<int>();
                     }

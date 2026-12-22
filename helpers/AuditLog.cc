@@ -43,8 +43,9 @@ void record(const drogon::HttpRequestPtr& req, Entry entry)
     const std::string metaJson = serialize(entry.metadata);
 
     // The five nullable columns flow through libpq as NULLs when the
-    // optional is empty. INSERT-only by design; this table has no
-    // UPDATE/DELETE surface anywhere in the codebase.
+    // optional is empty. INSERT-only by design; the one UPDATE in the
+    // codebase is account erasure removing the addresses of the person who
+    // left (AuthController::deleteAccount).
     std::optional<std::string> reqIdOpt =
         reqId.empty() ? std::optional<std::string>{} : std::optional<std::string>{reqId};
 

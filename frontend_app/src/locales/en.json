@@ -579,7 +579,8 @@
     "unhide_post": "Unhide post",
     "unhide_comment": "Unhide comment",
     "unban": "Unban user",
-    "apply": "Apply"
+    "apply": "Apply",
+    "author": "Written by"
   },
   "msg": {
     "no_user": "That user does not exist",

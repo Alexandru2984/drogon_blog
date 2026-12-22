@@ -171,9 +171,14 @@ async function runManual() {
         <time class="muted" style="font-size: var(--step--1);">{{ when(r.created_at) }}</time>
       </header>
 
+      <blockquote v-if="r.snapshot" class="report-snapshot">{{ r.snapshot }}</blockquote>
       <p v-if="r.detail" class="report-detail">{{ r.detail }}</p>
       <p class="muted" style="font-size: var(--step--1); margin: 0 0 var(--sp-2);">
         {{ $t('mod.by', { name: r.reporter || $t('mod.by_deleted') }) }}
+        <template v-if="r.target_user && r.target_type !== 'user'">
+          · {{ $t('mod.author') }}
+          <router-link :to="{ name: 'profile', params: { id: r.target_user.id } }">{{ r.target_user.username }}</router-link>
+        </template>
       </p>
 
       <p class="row tight" style="margin: var(--sp-2) 0;">
@@ -244,6 +249,7 @@ async function runManual() {
 <style scoped>
 .mod-tabs { margin-bottom: var(--sp-4); }
 .report-row { display: flex; flex-direction: column; gap: var(--sp-1); }
+.report-snapshot { max-height: 14rem; margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-left: 3px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
 .report-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 .action-form { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .action-form label { font-size: var(--step--1); }

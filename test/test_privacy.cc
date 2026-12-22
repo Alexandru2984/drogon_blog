@@ -2,6 +2,8 @@
 #include <drogon/drogon_test.h>
 #include <drogon/HttpClient.h>
 
+#include "SyncClient.h"
+
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -447,4 +449,39 @@ DROGON_TEST(Delete_ReleasesTheUsernameForReuse)
               });
           });
       });
+}
+
+// Two places kept a leaver's own words or address after everything else was
+// gone: the moderation queue and the audit trail.
+DROGON_TEST(Delete_ClearsReportCopiesAndAuditedAddresses)
+{
+    test_support::SyncClient leaver, reporter;
+    REQUIRE(leaver.signUp("lv_" + test_support::unique()));
+    REQUIRE(reporter.signUp("rp_" + test_support::unique()));
+    const int post = leaver.publish("Mine", "My words");
+    REQUIRE(post > 0);
+    Json::Value report;
+    report["target_type"] = "post";
+    report["target_id"]   = post;
+    report["reason"]      = "other";
+    REQUIRE(reporter.post("/reports", report)->getStatusCode() == k201Created);
+
+    auto db = drogon::app().getDbClient();
+    db->execSqlSync(
+        "INSERT INTO audit_log (actor_id, actor_ip, action, metadata) "
+        "VALUES ($1, '127.0.0.1', 'profile.email.change', "
+        "        '{\"old_email\":\"a@example.test\",\"new_email\":\"b@example.test\"}')",
+        leaver.id);
+
+    Json::Value gone;
+    gone["password"] = test_support::SyncClient::kPassword;
+    gone["confirm"]  = leaver.username;
+    REQUIRE(leaver.post("/account/delete", gone)->getStatusCode() == k200OK);
+
+    const auto kept = db->execSqlSync(
+        "SELECT snapshot FROM reports WHERE target_type = 'post' AND target_id = $1", post);
+    REQUIRE(kept.size() == 1u);
+    CHECK(kept[0]["snapshot"].as<std::string>().empty());
+    CHECK(db->execSqlSync("SELECT 1 FROM audit_log WHERE actor_id = $1 "
+                          "   AND metadata::text LIKE '%@%'", leaver.id).empty());
 }
