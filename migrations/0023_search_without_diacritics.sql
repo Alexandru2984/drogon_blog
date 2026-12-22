@@ -12,6 +12,9 @@ BEGIN
         CREATE TEXT SEARCH CONFIGURATION blog (COPY = pg_catalog.english);
         ALTER TEXT SEARCH CONFIGURATION blog
             ALTER MAPPING FOR hword, hword_part, word WITH unaccent, english_stem;
+        -- Words with digits in them are a separate kind and are not stemmed.
+        ALTER TEXT SEARCH CONFIGURATION blog
+            ALTER MAPPING FOR numhword, hword_numpart, numword WITH unaccent, simple;
     END IF;
 END $$;
 

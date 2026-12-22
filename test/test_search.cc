@@ -182,7 +182,7 @@ DROGON_TEST(Search_IgnoresDiacriticsAndShowsReadableSnippets)
     test_support::SyncClient author, reader;
     REQUIRE(author.signUp("se_" + test_support::unique()));
     const std::string mark = "zq" + test_support::unique();
-    const int with = author.publish("Știința învățării " + mark,
+    const int with = author.publish("Știința învățării ș" + mark + " " + mark,
                                     "## Titlu\n\nDespre **rețele** & <b>neuroni</b> " + mark);
     const int without = author.publish("Stiinta invatarii " + mark, "Fara semne " + mark);
     REQUIRE(with > 0);
@@ -193,6 +193,8 @@ DROGON_TEST(Search_IgnoresDiacriticsAndShowsReadableSnippets)
         REQUIRE(r->getStatusCode() == k200OK);
         CHECK((*r->getJsonObject())["count"].asInt() == 2);
     }
+    // Letters and digits together are a different kind of word to PostgreSQL.
+    CHECK((*reader.get("/posts/search?q=s" + mark)->getJsonObject())["count"].asInt() == 1);
     const auto hits = (*reader.get("/posts/search?q=retele " + mark)->getJsonObject())["posts"];
     REQUIRE(hits.size() == 1u);
     const auto snippet = hits[0]["snippet"].asString();
