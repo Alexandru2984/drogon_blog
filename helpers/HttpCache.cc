@@ -62,39 +62,6 @@ std::string makeWeakEtag(std::initializer_list<std::string_view> parts)
     return std::string("W/\"") + toHex16(fnv1a(joined)) + '"';
 }
 
-std::int64_t parseTimestampMicros(std::string_view isoUtc)
-{
-    // Accept "YYYY-MM-DD HH:MM:SS[.frac][+ZZ]" or "YYYY-MM-DDTHH:MM:SS…".
-    // We only consume up to the second precision via strptime and then
-    // pick up the fractional part manually — strptime has no portable
-    // %f equivalent.
-    if (isoUtc.size() < 19) return 0;
-    std::tm tm{};
-    std::string s(isoUtc.substr(0, 19));
-    if (s[10] == 'T') s[10] = ' ';
-    if (strptime(s.c_str(), "%Y-%m-%d %H:%M:%S", &tm) == nullptr) return 0;
-
-    std::int64_t micros = 0;
-    if (isoUtc.size() > 19 && isoUtc[19] == '.') {
-        // up to 6 digits of fractional seconds
-        std::size_t i = 20;
-        std::int64_t frac = 0;
-        int mul = 100000;
-        while (i < isoUtc.size() && isoUtc[i] >= '0' && isoUtc[i] <= '9' && mul > 0) {
-            frac += static_cast<std::int64_t>(isoUtc[i] - '0') * mul;
-            mul /= 10;
-            ++i;
-        }
-        micros = frac;
-    }
-
-    // timegm: treats tm as UTC. Postgres TIMESTAMPTZ values come back
-    // expressed in the session timezone, which we leave as UTC.
-    std::time_t epoch = timegm(&tm);
-    if (epoch == static_cast<std::time_t>(-1)) return 0;
-    return static_cast<std::int64_t>(epoch) * 1000000LL + micros;
-}
-
 // cppcheck-suppress passedByValue
 // `etag` is std::string_view — already a small (16-byte) value handle.
 // cppcheck < 2.8 (the version on Ubuntu 22.04, which is what the
@@ -166,6 +133,30 @@ drogon::HttpResponsePtr makeNotModified(std::string_view etag,
     r->setStatusCode(drogon::k304NotModified);
     applyCacheHeaders(r, etag, maxAgeSeconds, varyHeader);
     return r;
+}
+
+drogon::HttpResponsePtr jsonResponse(const drogon::HttpRequestPtr& req,
+                                     const Json::Value& body,
+                                     std::string_view varyHeader,
+                                     int maxAgeSeconds)
+{
+    static const Json::StreamWriterBuilder writer = [] {
+        Json::StreamWriterBuilder b;
+        b["indentation"]   = "";
+        b["commentStyle"]  = "None";
+        b["emitUTF8"]      = true;
+        return b;
+    }();
+    auto text = Json::writeString(writer, body);
+    const auto etag = makeWeakEtag({text});
+    if (ifNoneMatchHit(req, etag))
+        return makeNotModified(etag, maxAgeSeconds, varyHeader);
+
+    auto resp = drogon::HttpResponse::newHttpResponse();
+    resp->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+    resp->setBody(std::move(text));
+    applyCacheHeaders(resp, etag, maxAgeSeconds, varyHeader);
+    return resp;
 }
 
 } // namespace http_cache

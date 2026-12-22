@@ -187,15 +187,19 @@ Json::Value feedRowJson(const Row& row)
     Json::Value post;
     post["id"]              = row["id"].as<int64_t>();
     post["title"]           = row["title"].as<std::string>();
-    post["content"]         = row["content"].as<std::string>();
-    if (!row["content_html"].isNull())
-        post["content_html"] = row["content_html"].as<std::string>();
     post["created_at"]      = row["created_at"].as<std::string>();
     post["updated_at"]      = row["updated_at"].as<std::string>();
     post["reading_minutes"] = row["reading_minutes"].as<int>();
     post["view_count"]      = row["view_count"].as<int64_t>();
-    if (!row["excerpt"].isNull())
-        post["excerpt"] = row["excerpt"].as<std::string>();
+    post["likes_count"]     = row["likes_count"].as<int64_t>();
+    post["comment_count"]   = row["comment_count"].as<int64_t>();
+    if (!row["published_at"].isNull())
+        post["published_at"] = row["published_at"].as<std::string>();
+    // Posts older than the excerpt column derive theirs on the way out.
+    post["excerpt"] = row["excerpt_source"].isNull()
+        ? row["excerpt"].as<std::string>()
+        : makeExcerpt(text::truncateBytes(
+              row["excerpt_source"].as<std::string>(), 4096));
 
     post["tags"] = tagsFromJson(row["tags_json"].as<std::string>());
 
@@ -208,6 +212,44 @@ Json::Value feedRowJson(const Row& row)
         }
     }
     return post;
+}
+
+std::string feedSelect(const std::string& extra)
+{
+    return std::string(
+        "SELECT p.id, p.title, p.created_at, p.updated_at, p.published_at, "
+        "       p.reading_minutes, p.excerpt, p.view_count, "
+        "       CASE WHEN COALESCE(p.excerpt, '') = '' "
+        "            THEN left(p.content, 4096) END AS excerpt_source, "
+        "       u.id AS author_id, u.username AS author_username, "
+        "       u.profile_image AS author_profile_image, "
+        "       (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes_count, "
+        "       (SELECT count(*) FROM comments c WHERE c.post_id = p.id "
+        "           AND c.hidden_at IS NULL AND c.deleted_at IS NULL) AS comment_count, ")
+        + kTagsJsonColumn + extra +
+        " FROM posts p LEFT JOIN users u ON u.id = p.user_id ";
+}
+
+std::string olderThan(const std::string& param)
+{
+    const std::string id = param + "::bigint";
+    return " (" + id + " = 0 OR CASE "
+           "WHEN EXISTS (SELECT 1 FROM posts c WHERE c.id = " + id +
+           "             AND c.published_at IS NOT NULL) "
+           "THEN (p.published_at, p.id) < (SELECT c.published_at, c.id "
+           "                                 FROM posts c WHERE c.id = " + id + ") "
+           "ELSE p.id < " + id + " END) ";
+}
+
+Json::Value feedPageJson(const Result& rows, int limit)
+{
+    Json::Value page;
+    page["posts"] = Json::Value(Json::arrayValue);
+    for (const auto& row : rows) page["posts"].append(feedRowJson(row));
+    page["next_cursor"] = static_cast<int>(rows.size()) == limit && !rows.empty()
+        ? Json::Value(rows[rows.size() - 1]["id"].as<Json::Int64>())
+        : Json::nullValue;
+    return page;
 }
 
 bool isDraft(const DbClientPtr& db, int postId)

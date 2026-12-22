@@ -273,34 +273,6 @@ void MessageController::getConversation(const HttpRequestPtr &req,
             // the rest of the handler (ETag + render loop) sees oldest→newest.
             std::reverse(messages.begin(), messages.end());
 
-            // ETag derives from (peer_id, count, max(created_at) + max(updated_at-equivalent)).
-            // Messages don't track updated_at — the only mutation post-insert is
-            // marking a message read (is_read flips 0→1 via PUT /messages/{id}/read).
-            // Folding the sum of is_read into the tag catches that mutation without
-            // a schema change. Vary: Cookie + Cache-Control: private — the payload
-            // is scoped to the session pair, never cacheable by a shared proxy.
-            std::int64_t maxTs = 0;
-            std::int64_t readSum = 0;
-            for (const auto& m : messages) {
-                const auto ts = http_cache::parseTimestampMicros(
-                    m.getValueOfCreatedAt().toDbStringLocal());
-                if (ts > maxTs) maxTs = ts;
-                readSum += m.getValueOfIsRead() ? 1 : 0;
-            }
-            const std::string etag = http_cache::makeWeakEtag({
-                "conv",
-                std::to_string(userIdOpt.value()),
-                std::to_string(otherUserId),
-                std::to_string(static_cast<int>(messages.size())),
-                std::to_string(maxTs),
-                std::to_string(readSum),
-            });
-            constexpr std::string_view kVary = "Cookie";
-            if (http_cache::ifNoneMatchHit(req, etag)) {
-                callback(http_cache::makeNotModified(etag, 0, kVary));
-                return;
-            }
-
             Json::Value ret;
             ret["messages"] = Json::Value(Json::arrayValue);
             std::int64_t minId = 0;
@@ -343,9 +315,7 @@ void MessageController::getConversation(const HttpRequestPtr &req,
                           << " failed: " << e.base().what();
             }
 
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            http_cache::applyCacheHeaders(resp, etag, 0, kVary);
-            callback(resp);
+            callback(http_cache::jsonResponse(req, ret, "Cookie"));
         } catch (const DrogonDbException &e) {
             LOG_ERROR << "DB Error: " << e.base().what();
             Json::Value ret;

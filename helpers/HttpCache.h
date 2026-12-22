@@ -2,6 +2,7 @@
 
 #include <drogon/HttpRequest.h>
 #include <drogon/HttpResponse.h>
+#include <json/json.h>
 
 #include <chrono>
 #include <cstdint>
@@ -39,17 +40,6 @@ namespace http_cache {
 // for distinguishing logically-distinct revisions of the same resource.
 std::string makeWeakEtag(std::initializer_list<std::string_view> parts);
 
-// Format a UTC TIMESTAMPTZ value as microseconds-since-epoch so callers
-// can pass it through makeWeakEtag() as a stable, integer-shaped fragment
-// (vs. text formatting which jitters across PG / libpq versions).
-//
-// Accepts the ISO-8601 representation that drogon's Postgres binding
-// hands back from row[...].as<std::string>() for TIMESTAMPTZ columns:
-//   2026-05-24 17:42:31.123456+00
-// Falls back to "0" if the string is unparseable so cache misses fail
-// safe (always serve fresh) rather than crashing the handler.
-std::int64_t parseTimestampMicros(std::string_view isoUtc);
-
 // Walk the If-None-Match header and decide whether the client already
 // has a fresh copy. Returns true if any of the comma-separated tokens
 // matches `etag` (RFC 7232 §3.2 weak-or-strong comparison: weak tags
@@ -77,5 +67,14 @@ void applyCacheHeaders(const drogon::HttpResponsePtr& resp,
 drogon::HttpResponsePtr makeNotModified(std::string_view etag,
                                         int maxAgeSeconds = 0,
                                         std::string_view varyHeader = {});
+
+// A JSON response whose ETag is a hash of the body, or a 304 when the caller
+// already holds it. Deriving the tag from what is actually sent means it can
+// never miss a change: tags computed from max(updated_at) and a row count
+// kept answering 304 after a post in the middle of a page was hidden.
+drogon::HttpResponsePtr jsonResponse(const drogon::HttpRequestPtr& req,
+                                     const Json::Value& body,
+                                     std::string_view varyHeader = {},
+                                     int maxAgeSeconds = 0);
 
 } // namespace http_cache

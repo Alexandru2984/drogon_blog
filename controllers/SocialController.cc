@@ -60,28 +60,6 @@ Json::Value postList(const Result& r)
     return out;
 }
 
-// The column list every post query in this file selects. Kept in one place
-// so post_meta::feedRowJson() and the queries cannot drift apart.
-//
-// Tags ride along as a JSON column rather than arriving from a follow-up
-// tagsForPosts() call. That call is execSqlSync, and postList() runs inside
-// an execSqlAsync result callback — which is to say on one of Drogon's
-// DbLoop threads, the very threads that have to drive the connection a
-// synchronous query would be handed. That is a deadlock, not a slow path:
-// it is the same construction that stopped /posts answering in production
-// until 1d84bb9 moved it to this column, and it survived here because the
-// two feeds were written before that fix and never revisited.
-const std::string& kPostColumns()
-{
-    static const std::string cols =
-        "p.id, p.title, p.content, p.content_html, p.created_at, p.updated_at, "
-        "p.reading_minutes, p.excerpt, p.view_count, "
-        "u.id AS author_id, u.username AS author_username, "
-        "u.profile_image AS author_profile_image, " +
-        std::string(post_meta::kTagsJsonColumn);
-    return cols;
-}
-
 } // namespace
 
 // =========================================================== bookmarks
@@ -94,10 +72,7 @@ void SocialController::listBookmarks(const HttpRequestPtr &req,
 
     auto db = drogon::app().getDbClient();
     const std::string sql =
-        std::string("SELECT ") + kPostColumns() + ", b.created_at AS saved_at "
-        "  FROM bookmarks b "
-        "  JOIN posts p ON p.id = b.post_id "
-        "  LEFT JOIN users u ON u.id = p.user_id "
+        post_meta::feedSelect() + "JOIN bookmarks b ON b.post_id = p.id "
         // A bookmark on a post that has since been hidden or unpublished
         // should not resurface it. The row stays, so if the post comes back
         // so does the bookmark.
@@ -378,28 +353,16 @@ void SocialController::followingFeed(const HttpRequestPtr &req,
 
     auto db = drogon::app().getDbClient();
     const std::string sql =
-        std::string("SELECT ") + kPostColumns() +
-        "  FROM posts p "
-        "  JOIN follows f ON f.followee_id = p.user_id AND f.follower_id = $1 "
-        "  LEFT JOIN users u ON u.id = p.user_id "
+        post_meta::feedSelect() +
+        "JOIN follows f ON f.followee_id = p.user_id AND f.follower_id = $1 "
         " WHERE p.hidden_at IS NULL AND p.published_at IS NOT NULL "
-        "   AND ($2::bigint = 0 OR p.id < $2::bigint) "
-        " ORDER BY p.id DESC "
+        "   AND" + post_meta::olderThan("$2") + post_meta::kNewestFirst +
         " LIMIT $3::int";
 
     db->execSqlAsync(
         sql,
         [callback, limit](const Result& r) {
-            std::int64_t minId = 0;
-            for (const auto& row : r) {
-                const auto id = row["id"].as<std::int64_t>();
-                if (minId == 0 || id < minId) minId = id;
-            }
-            Json::Value ret;
-            ret["posts"] = postList(r);
-            ret["next_cursor"] = (static_cast<int>(r.size()) == limit && minId > 0)
-                ? Json::Value(static_cast<Json::Int64>(minId))
-                : Json::nullValue;
+            const Json::Value ret = post_meta::feedPageJson(r, limit);
             auto resp = HttpResponse::newHttpJsonResponse(ret);
             resp->addHeader("Cache-Control", "private, no-store");
             callback(resp);

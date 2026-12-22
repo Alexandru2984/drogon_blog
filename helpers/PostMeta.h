@@ -100,6 +100,27 @@ Json::Value tagsFromJson(const std::string& text);
 // emitting different post shapes.
 Json::Value feedRowJson(const drogon::orm::Row& row);
 
+// SELECT list and FROM clause behind feedRowJson, shared by every listing.
+// Listings carry an excerpt, never the article: fifty full bodies per
+// anonymous request is a cheap way to make the server do a lot of work, and
+// no list view shows them. `extra` adds columns ("..., x AS y").
+std::string feedSelect(const std::string& extra = "");
+
+// The only rows the public may see.
+inline constexpr char kPublicOnly[] =
+    " p.hidden_at IS NULL AND p.published_at IS NOT NULL ";
+
+// Newest publication first. Ordering by id instead buried a draft that was
+// written early and published late underneath everything published meanwhile.
+inline constexpr char kNewestFirst[] = " ORDER BY p.published_at DESC, p.id DESC ";
+
+// Keyset condition for "older than post $param" under kNewestFirst; 0 means
+// the first page. If that post has since been deleted, falls back to its id.
+std::string olderThan(const std::string& param);
+
+// {"posts": [...], "next_cursor": id|null} for a page of `limit` rows.
+Json::Value feedPageJson(const drogon::orm::Result& rows, int limit);
+
 // Whether a post is currently unpublished. Read back from the database
 // rather than tracked in the caller, so an edit that did not touch the
 // draft flag still reports the true state.

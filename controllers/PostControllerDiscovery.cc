@@ -32,7 +32,7 @@ void PostController::discoverPosts(const HttpRequestPtr& req,
     auto sort = req->getParameter("sort");
     if (sort.empty()) sort = "latest";
     std::string order;
-    if (sort == "latest") order = "p.id DESC";
+    if (sort == "latest") order = "p.published_at DESC, p.id DESC";
     else if (sort == "popular") order = "likes_count DESC, comment_count DESC, p.id DESC";
     else if (sort == "discussed") order = "comment_count DESC, likes_count DESC, p.id DESC";
     else { badRequest(); return; }
@@ -59,18 +59,7 @@ void PostController::discoverPosts(const HttpRequestPtr& req,
     // Only the allowlisted ORDER BY is interpolated. All request values are
     // bound. Return summaries, not entire article bodies, and read one extra
     // row to distinguish a full final page from a page that has a successor.
-    const std::string sql =
-        "SELECT p.id, p.title, ''::text AS content, NULL::text AS content_html, "
-        "p.created_at, p.updated_at, p.published_at, p.reading_minutes, "
-        "p.excerpt, p.view_count, u.id AS author_id, u.username AS author_username, "
-        "u.profile_image AS author_profile_image, "
-        "CASE WHEN p.excerpt IS NULL OR p.excerpt = '' "
-        "THEN left(p.content, 4096) ELSE '' END AS excerpt_source, " +
-        std::string(post_meta::kTagsJsonColumn) +
-        ", (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes_count, "
-        "(SELECT count(*) FROM comments c WHERE c.post_id = p.id "
-        " AND c.hidden_at IS NULL AND c.deleted_at IS NULL) AS comment_count "
-        "FROM posts p LEFT JOIN users u ON u.id = p.user_id "
+    const std::string sql = post_meta::feedSelect() +
         "WHERE p.hidden_at IS NULL AND p.published_at IS NOT NULL "
         "AND ($1::int = 0 OR p.published_at >= NOW() - $1::int * INTERVAL '1 day') "
         "AND ($2 = '' OR EXISTS (SELECT 1 FROM post_tags pt JOIN tags t ON t.id = pt.tag_id "
@@ -84,13 +73,7 @@ void PostController::discoverPosts(const HttpRequestPtr& req,
             body["posts"] = Json::Value(Json::arrayValue);
             const auto count = std::min(rows.size(), static_cast<std::size_t>(limit));
             for (std::size_t i = 0; i < count; ++i) {
-                auto post = post_meta::feedRowJson(rows[i]);
-                if (post["excerpt"].asString().empty())
-                    post["excerpt"] = post_meta::makeExcerpt(rows[i]["excerpt_source"].as<std::string>());
-                post["published_at"] = rows[i]["published_at"].as<std::string>();
-                post["likes_count"] = rows[i]["likes_count"].as<int64_t>();
-                post["comment_count"] = rows[i]["comment_count"].as<int64_t>();
-                body["posts"].append(post);
+                body["posts"].append(post_meta::feedRowJson(rows[i]));
             }
             body["next_offset"] = rows.size() > static_cast<std::size_t>(limit) && offset + limit <= 2000
                 ? Json::Value(offset + limit) : Json::nullValue;

@@ -41,17 +41,6 @@ void UserController::getUserProfile(const HttpRequestPtr &req,
             }
 
             const bool online = presence::isOnline(user.getValueOfId());
-            const std::string etag = http_cache::makeWeakEtag({
-                std::to_string(user.getValueOfId()),
-                std::to_string(http_cache::parseTimestampMicros(
-                    user.getValueOfUpdatedAt().toDbStringLocal())),
-                online ? "1" : "0",
-            });
-            if (http_cache::ifNoneMatchHit(req, etag)) {
-                callback(http_cache::makeNotModified(etag));
-                return;
-            }
-
             Json::Value ret;
             ret["id"] = user.getValueOfId();
             ret["username"] = user.getValueOfUsername();
@@ -65,9 +54,7 @@ void UserController::getUserProfile(const HttpRequestPtr &req,
                 ret["online"] = true;
             }
 
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            http_cache::applyCacheHeaders(resp, etag);
-            callback(resp);
+            callback(http_cache::jsonResponse(req, ret));
         } catch (const DrogonDbException &) {
             Json::Value ret;
             ret["error"] = "User not found";

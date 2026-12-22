@@ -65,31 +65,7 @@ void CommentController::getPostComments(const HttpRequestPtr &req,
     auto dbClient = drogon::app().getDbClient();
     dbClient->execSqlAsync(
         kSql,
-        [callback, req, postId](const Result& r) {
-            // ETag from (post_id, count, max(updated_at)). Edits bump
-            // updated_at via trg_comments_updated_at; inserts bump the
-            // count and update max; deletes bump the count and may
-            // lower the max (still a distinct fragment). Keying on
-            // post_id keeps two posts' comment-list ETags disjoint
-            // even when they coincidentally produce the same count
-            // and max timestamp.
-            std::int64_t maxTs = 0;
-            for (const auto& row : r) {
-                const auto ts = http_cache::parseTimestampMicros(
-                                    row["updated_at"].as<std::string>());
-                if (ts > maxTs) maxTs = ts;
-            }
-            const std::string etag = http_cache::makeWeakEtag({
-                "comments",
-                std::to_string(postId),
-                std::to_string(static_cast<int>(r.size())),
-                std::to_string(maxTs),
-            });
-            if (http_cache::ifNoneMatchHit(req, etag)) {
-                callback(http_cache::makeNotModified(etag));
-                return;
-            }
-
+        [callback, req](const Result& r) {
             Json::Value ret;
             ret["comments"] = Json::Value(Json::arrayValue);
             for (const auto& row : r) {
@@ -123,9 +99,7 @@ void CommentController::getPostComments(const HttpRequestPtr &req,
                 ret["comments"].append(commentJson);
             }
 
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            http_cache::applyCacheHeaders(resp, etag);
-            callback(resp);
+            callback(http_cache::jsonResponse(req, ret));
         },
         [callback](const DrogonDbException& e) {
             LOG_ERROR << "DB Error (comments): " << e.base().what();

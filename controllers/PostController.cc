@@ -56,23 +56,19 @@ int parseCursor(const std::string& raw)
     } catch (...) { return 0; }
 }
 
-// The column list every feed-shaped listing selects, tags included, up to
-// and including the FROM/JOIN clauses — the caller appends its own WHERE
-// and ORDER BY. Sharing it keeps the four listings emitting the same post
-// shape, and keeps the tags in the same round trip as the rows: see the
-// deadlock note on post_meta::kTagsJsonColumn for why a listing driven by
-// execSqlAsync must not follow up with a second query.
-const std::string& kFeedSelect()
+std::int64_t cursorParam(const HttpRequestPtr& req)
 {
-    static const std::string sql =
-        "SELECT p.id, p.title, p.content, p.content_html, p.created_at, p.updated_at, "
-        "       p.published_at, p.reading_minutes, p.excerpt, p.view_count, "
-        "       u.id AS author_id, u.username AS author_username, "
-        "       u.profile_image AS author_profile_image, " +
-        std::string(post_meta::kTagsJsonColumn) + " "
-        "FROM posts p "
-        "LEFT JOIN users u ON u.id = p.user_id ";
-    return sql;
+    const auto before = req->getParameter("before");
+    return parseCursor(before.empty() ? req->getParameter("cursor") : before);
+}
+
+HttpResponsePtr errorJson(HttpStatusCode code, const std::string& message)
+{
+    Json::Value ret;
+    ret["error"] = message;
+    auto resp = HttpResponse::newHttpJsonResponse(ret);
+    resp->setStatusCode(code);
+    return resp;
 }
 
 } // namespace
@@ -80,125 +76,32 @@ const std::string& kFeedSelect()
 void PostController::getAllPosts(const HttpRequestPtr &req,
                                 std::function<void(const HttpResponsePtr &)> &&callback)
 {
-    auto dbClient = drogon::app().getDbClient();
+    // `before` is the id of the last post the client already has.
+    const int limit  = clampLimit(req->getParameter("limit"));
+    const auto cursor = cursorParam(req);
 
-    // Cursor-based pagination. `before` is the id of the oldest post the
-    // client already has — we return rows strictly older than it. IDs are
-    // monotonic (IDENTITY) so ordering by id DESC matches created_at DESC
-    // and gives a stable cursor.
-    const int  limit  = clampLimit(req->getParameter("limit"));
-    std::string cursorParam = req->getParameter("before");
-    if (cursorParam.empty()) cursorParam = req->getParameter("cursor");
-    const int  cursor = parseCursor(cursorParam);
+    static const std::string kSql =
+        post_meta::feedSelect() + "WHERE" + post_meta::kPublicOnly + "AND" +
+        post_meta::olderThan("$1") + post_meta::kNewestFirst + "LIMIT $2::int";
 
-    // Moderator-hidden posts leave the feed. Every read path needs this
-    // predicate; one that misses it makes hiding cosmetic.
-    //
-    // published_at IS NOT NULL is the draft filter, and it belongs here for
-    // the same reason: a draft that leaks into the public feed is the
-    // failure mode drafts exist to prevent.
-    static const std::string kSqlWithCursor =
-        kFeedSelect() +
-        "WHERE p.hidden_at IS NULL AND p.published_at IS NOT NULL AND p.id < $1 "
-        "ORDER BY p.id DESC "
-        "LIMIT $2";
-    static const std::string kSqlFirstPage =
-        kFeedSelect() +
-        "WHERE p.hidden_at IS NULL AND p.published_at IS NOT NULL "
-        "ORDER BY p.id DESC "
-        "LIMIT $1";
-
-    auto onOk = [callback, req, limit, cursor](const Result& r) {
-        // ETag from the page contents: max(updated_at) inside this page
-        // + row count + the pagination keys that defined the page. Any
-        // INSERT/UPDATE that lands inside the cursor window will bump
-        // max(updated_at); rows leaving / entering due to creation will
-        // bump the count or the max id; cache-bypassing parameter
-        // changes get distinct tags. We don't include the JOIN'd author
-        // fields — those don't change without bumping posts.updated_at
-        // because the JOIN is read-only.
-        std::int64_t maxTs = 0;
-        int64_t      maxId = 0;
-        int64_t      minId = 0;
-        for (const auto& row : r) {
-            const auto id  = row["id"].as<int64_t>();
-            const auto ts  = http_cache::parseTimestampMicros(
-                                 row["updated_at"].as<std::string>());
-            if (ts > maxTs)   maxTs = ts;
-            if (id > maxId)   maxId = id;
-            if (minId == 0 || id < minId) minId = id;
-        }
-        const std::string etag = http_cache::makeWeakEtag({
-            "posts",
-            std::to_string(maxTs),
-            std::to_string(maxId),
-            std::to_string(static_cast<int>(r.size())),
-            std::to_string(cursor),
-            std::to_string(limit),
-        });
-        if (http_cache::ifNoneMatchHit(req, etag)) {
-            callback(http_cache::makeNotModified(etag));
-            return;
-        }
-
-        Json::Value ret;
-        ret["posts"] = Json::Value(Json::arrayValue);
-
-        for (const auto& row : r) {
-            Json::Value post = post_meta::feedRowJson(row);
-            // published_at rides along only on this listing (the feed shows a
-            // draft badge); the shared serializer omits it.
-            if (!row["published_at"].isNull())
-                post["published_at"] = row["published_at"].as<std::string>();
-            ret["posts"].append(post);
-        }
-
-        // Only emit a cursor when this page filled the limit; otherwise the
-        // client knows there's nothing more to fetch.
-        std::int64_t nextCursor = 0;
-        if (static_cast<int>(r.size()) == limit && minId > 0) {
-            nextCursor = minId;
-            ret["next_cursor"] = static_cast<Json::Int64>(minId);
-        } else {
-            ret["next_cursor"] = Json::nullValue;
-        }
-
-        auto resp = HttpResponse::newHttpJsonResponse(ret);
-        http_cache::applyCacheHeaders(resp, etag);
-        // RFC 5988 Link header for cursor pagination — gives an
-        // HTTP-aware client (curl --get, a generic API explorer, a
-        // Cloudflare Worker) the next-page URL without making them
-        // parse the JSON body. We only emit `next` because the
-        // pagination is one-way (newest → oldest by id); a reverse
-        // would need to remember the head cursor we started from.
-        if (nextCursor > 0) {
-            char link[128];
-            std::snprintf(link, sizeof(link),
-                "</posts?before=%lld&limit=%d>; rel=\"next\"",
-                static_cast<long long>(nextCursor), limit);
-            resp->addHeader("Link", link);
-        }
-        callback(resp);
-    };
-    auto onErr = [callback](const DrogonDbException& e) {
-        LOG_ERROR << "DB Error (getAllPosts): " << e.base().what();
-        Json::Value ret;
-        ret["error"] = "Failed to fetch posts";
-        auto resp = HttpResponse::newHttpJsonResponse(ret);
-        resp->setStatusCode(k500InternalServerError);
-        callback(resp);
-    };
-
-    // PG infers parameter types from the prepared statement context: cursor
-    // is compared against posts.id (int4) so it must bind as int32; LIMIT is
-    // bigint internally so it must bind as int64. Mixing them up triggers
-    // "insufficient data left in message" at parse time.
-    const int64_t limit64 = limit;
-    if (cursor > 0) {
-        dbClient->execSqlAsync(kSqlWithCursor, onOk, onErr, cursor, limit64);
-    } else {
-        dbClient->execSqlAsync(kSqlFirstPage,  onOk, onErr, limit64);
-    }
+    drogon::app().getDbClient()->execSqlAsync(
+        kSql,
+        [callback, req, limit](const Result& r) {
+            const auto page = post_meta::feedPageJson(r, limit);
+            auto resp = http_cache::jsonResponse(req, page);
+            // RFC 8288, for clients that page by header.
+            if (!page["next_cursor"].isNull()) {
+                resp->addHeader("Link",
+                    "</posts?before=" + page["next_cursor"].asString() +
+                    "&limit=" + std::to_string(limit) + ">; rel=\"next\"");
+            }
+            callback(resp);
+        },
+        [callback](const DrogonDbException& e) {
+            LOG_ERROR << "DB Error (getAllPosts): " << e.base().what();
+            callback(errorJson(k500InternalServerError, "Failed to fetch posts"));
+        },
+        cursor, limit);
 }
 
 // Every tag that is actually attached to something published, with how
@@ -225,30 +128,16 @@ void PostController::listTags(const HttpRequestPtr &req,
         [callback, req](const Result& r) {
             Json::Value ret;
             ret["tags"] = Json::Value(Json::arrayValue);
-            std::string fingerprint;
             for (const auto& row : r) {
                 Json::Value tag;
                 tag["slug"]  = row["slug"].as<std::string>();
                 tag["label"] = row["label"].as<std::string>();
                 tag["count"] = row["n"].as<int64_t>();
                 ret["tags"].append(tag);
-                fingerprint += row["slug"].as<std::string>();
-                fingerprint += ':';
-                fingerprint += std::to_string(row["n"].as<int64_t>());
-                fingerprint += ';';
             }
             // The whole list is the payload, so hash it: any tag appearing,
             // disappearing or changing count yields a different tag.
-            const std::string etag = http_cache::makeWeakEtag({
-                "tags", security::sha256Hex(fingerprint).substr(0, 24),
-            });
-            if (http_cache::ifNoneMatchHit(req, etag)) {
-                callback(http_cache::makeNotModified(etag));
-                return;
-            }
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            http_cache::applyCacheHeaders(resp, etag);
-            callback(resp);
+            callback(http_cache::jsonResponse(req, ret));
         },
         [callback](const DrogonDbException& e) {
             LOG_ERROR << "DB Error (listTags): " << e.base().what();
@@ -264,56 +153,35 @@ void PostController::getPostsByTag(const HttpRequestPtr &req,
                                    std::function<void(const HttpResponsePtr &)> &&callback,
                                    const std::string &slug)
 {
-    // Normalise the path segment the same way a tag is normalised on write,
-    // so /tags/C++/posts and /tags/c/posts reach the same place a reader
-    // typing either would expect. An empty result after folding means the
-    // segment contained nothing tag-shaped.
+    // Normalise the incoming slug the same way tags are stored, so /tags/C++
+    // and /tags/c resolve to the same thing instead of one of them 404ing.
     const std::string wanted = post_meta::slugify(slug);
     if (wanted.empty()) {
-        Json::Value ret;
-        ret["error"] = "Unknown tag";
-        auto resp = HttpResponse::newHttpJsonResponse(ret);
-        resp->setStatusCode(k404NotFound);
-        callback(resp);
+        callback(errorJson(k404NotFound, "Unknown tag"));
         return;
     }
-
-    auto dbClient = drogon::app().getDbClient();
     const int limit = clampLimit(req->getParameter("limit"));
 
-    // The tag filter joins post_tags/tags under their own aliases; the tag
-    // list in the SELECT brings its own (ptj/tj) so the two do not collide.
     static const std::string kSql =
-        kFeedSelect() +
+        post_meta::feedSelect() +
         "JOIN post_tags pt ON pt.post_id = p.id "
         "JOIN tags t ON t.id = pt.tag_id "
-        "WHERE t.slug = $1 AND p.hidden_at IS NULL AND p.published_at IS NOT NULL "
-        "ORDER BY p.id DESC "
-        "LIMIT $2";
+        "WHERE t.slug = $1 AND" + post_meta::kPublicOnly + "AND" +
+        post_meta::olderThan("$2") + post_meta::kNewestFirst + "LIMIT $3::int";
 
-    const int64_t limit64 = limit;
-    dbClient->execSqlAsync(
+    drogon::app().getDbClient()->execSqlAsync(
         kSql,
-        [callback, req, wanted](const Result& r) {
-            Json::Value ret;
-            ret["tag"]   = wanted;
-            ret["count"] = static_cast<int>(r.size());
-            ret["posts"] = Json::Value(Json::arrayValue);
-
-            for (const auto& row : r) {
-                ret["posts"].append(post_meta::feedRowJson(row));
-            }
-            callback(HttpResponse::newHttpJsonResponse(ret));
+        [callback, req, wanted, limit](const Result& r) {
+            auto page = post_meta::feedPageJson(r, limit);
+            page["tag"]   = wanted;
+            page["count"] = static_cast<int>(r.size());
+            callback(http_cache::jsonResponse(req, page));
         },
         [callback](const DrogonDbException& e) {
             LOG_ERROR << "DB Error (getPostsByTag): " << e.base().what();
-            Json::Value ret;
-            ret["error"] = "Failed to fetch posts";
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            resp->setStatusCode(k500InternalServerError);
-            callback(resp);
+            callback(errorJson(k500InternalServerError, "Failed to fetch posts"));
         },
-        wanted, limit64);
+        wanted, cursorParam(req), limit);
 }
 
 void PostController::getMyDrafts(const HttpRequestPtr &req,
@@ -461,75 +329,36 @@ void PostController::getRelatedPosts(const HttpRequestPtr &req,
                                      std::function<void(const HttpResponsePtr &)> &&callback,
                                      int postId)
 {
-    auto dbClient = drogon::app().getDbClient();
-
-    // The tag list is a scalar subquery on p.id, which is in the GROUP BY,
-    // so it survives the aggregation without joining the grouped rows.
     static const std::string kSql =
-        std::string(
-        "SELECT p.id, p.title, p.content, p.content_html, p.created_at, p.updated_at, "
-        "       p.reading_minutes, p.excerpt, p.view_count, "
-        "       u.id AS author_id, u.username AS author_username, "
-        "       u.profile_image AS author_profile_image, "
-        "       count(*) AS shared, ") + post_meta::kTagsJsonColumn + " "
-        "  FROM post_tags mine "
-        "  JOIN posts mine_p ON mine_p.id = mine.post_id "
-        "  JOIN post_tags theirs ON theirs.tag_id = mine.tag_id "
-        "                       AND theirs.post_id <> mine.post_id "
-        "  JOIN posts p ON p.id = theirs.post_id "
-        "  LEFT JOIN users u ON u.id = p.user_id "
-        " WHERE mine.post_id = $1 "
-        "   AND mine_p.hidden_at IS NULL AND mine_p.published_at IS NOT NULL "
-        "   AND p.hidden_at IS NULL AND p.published_at IS NOT NULL "
-        " GROUP BY p.id, p.title, p.content, p.content_html, p.created_at, "
-        "          p.updated_at, p.reading_minutes, p.excerpt, p.view_count, "
-        "          u.id, u.username, u.profile_image "
-        // Most tags in common first; newest breaks the tie, because between
-        // two equally related posts the fresher one is the better offer.
-        " ORDER BY shared DESC, p.id DESC "
-        " LIMIT 5";
+        post_meta::feedSelect(", rel.shared") +
+        "JOIN (SELECT theirs.post_id, count(*) AS shared "
+        "        FROM post_tags mine "
+        "        JOIN posts m ON m.id = mine.post_id "
+        // Relatedness of a hidden or unpublished post must not be readable:
+        // the overlap alone would describe something the caller cannot see.
+        "                    AND m.hidden_at IS NULL AND m.published_at IS NOT NULL "
+        "        JOIN post_tags theirs ON theirs.tag_id = mine.tag_id "
+        "                             AND theirs.post_id <> mine.post_id "
+        "       WHERE mine.post_id = $1 GROUP BY theirs.post_id) rel "
+        "  ON rel.post_id = p.id "
+        "WHERE" + post_meta::kPublicOnly +
+        "ORDER BY rel.shared DESC, p.published_at DESC, p.id DESC LIMIT 5";
 
-    dbClient->execSqlAsync(
+    drogon::app().getDbClient()->execSqlAsync(
         kSql,
         [callback, req](const Result& r) {
             Json::Value ret;
             ret["posts"] = Json::Value(Json::arrayValue);
             for (const auto& row : r) {
-                Json::Value post;
-                const auto id           = row["id"].as<int64_t>();
-                post["id"]              = id;
-                post["title"]           = row["title"].as<std::string>();
-                post["content"]         = row["content"].as<std::string>();
-                post["created_at"]      = row["created_at"].as<std::string>();
-                post["updated_at"]      = row["updated_at"].as<std::string>();
-                post["reading_minutes"] = row["reading_minutes"].as<int>();
-                post["view_count"]      = row["view_count"].as<int64_t>();
-                post["shared_tags"]     = row["shared"].as<int64_t>();
-                if (!row["excerpt"].isNull())
-                    post["excerpt"] = row["excerpt"].as<std::string>();
-
-                post["tags"] = post_meta::tagsFromJson(
-                    row["tags_json"].as<std::string>());
-
-                if (!row["author_id"].isNull()) {
-                    post["author"]["id"]       = row["author_id"].as<int64_t>();
-                    post["author"]["username"] = row["author_username"].as<std::string>();
-                    if (!row["author_profile_image"].isNull()) {
-                        const auto img = row["author_profile_image"].as<std::string>();
-                        if (!img.empty()) post["author"]["profile_image"] = img;
-                    }
-                }
+                auto post = post_meta::feedRowJson(row);
+                post["shared_tags"] = row["shared"].as<Json::Int64>();
                 ret["posts"].append(post);
             }
-            callback(HttpResponse::newHttpJsonResponse(ret));
+            callback(http_cache::jsonResponse(req, ret));
         },
         [callback](const DrogonDbException& e) {
             LOG_ERROR << "DB Error (getRelatedPosts): " << e.base().what();
-            Json::Value ret;
-            ret["error"] = "Failed to fetch related posts";
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            resp->setStatusCode(k500InternalServerError);
-            callback(resp);
+            callback(errorJson(k500InternalServerError, "Failed to fetch related posts"));
         },
         postId);
 }
@@ -596,26 +425,6 @@ void PostController::searchPosts(const HttpRequestPtr &req,
     dbClient->execSqlAsync(
         kSql,
         [callback, req, q](const Result& r) {
-            // ETag from (q, max(updated_at over matches), count). Adding
-            // or editing a matching post changes one of those. Editing
-            // a non-matching post outside the result set has no effect,
-            // which is correct.
-            std::int64_t maxTs = 0;
-            for (const auto& row : r) {
-                const auto ts = http_cache::parseTimestampMicros(
-                                    row["updated_at"].as<std::string>());
-                if (ts > maxTs) maxTs = ts;
-            }
-            const std::string etag = http_cache::makeWeakEtag({
-                "search", q,
-                std::to_string(maxTs),
-                std::to_string(static_cast<int>(r.size())),
-            });
-            if (http_cache::ifNoneMatchHit(req, etag)) {
-                callback(http_cache::makeNotModified(etag));
-                return;
-            }
-
             Json::Value ret;
             ret["query"] = q;
             ret["count"] = static_cast<Json::UInt>(r.size());
@@ -640,9 +449,7 @@ void PostController::searchPosts(const HttpRequestPtr &req,
                 }
                 ret["posts"].append(post);
             }
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            http_cache::applyCacheHeaders(resp, etag);
-            callback(resp);
+            callback(http_cache::jsonResponse(req, ret));
         },
         [callback](const DrogonDbException& e) {
             LOG_ERROR << "DB Error (searchPosts): " << e.base().what();
@@ -748,27 +555,6 @@ void PostController::getPost(const HttpRequestPtr &req,
                                               ? std::string{}
                                               : row["author_profile_image"].as<std::string>()
                            ](long long views) {
-                // Include draft & viewer bookmark state in the ETag and key
-                // on Cookie so a shared proxy never caches an unpublished
-                // draft or serves another user's bookmark state.
-                const std::string etag = http_cache::makeWeakEtag({
-                    "post", std::to_string(postId),
-                    std::to_string(http_cache::parseTimestampMicros(updatedAt)),
-                    std::to_string(views),
-                    isDraft ? "1" : "0",
-                    bookmarked ? "1" : "0",
-                });
-                constexpr std::string_view kVary = "Cookie";
-                if (http_cache::ifNoneMatchHit(req, etag)) {
-                    auto resp = http_cache::makeNotModified(etag, 0, kVary);
-                    // A conditional draft response must retain the same
-                    // storage prohibition as the full private response.
-                    if (isDraft)
-                        resp->addHeader("Cache-Control", "private, no-store");
-                    callback(resp);
-                    return;
-                }
-
                 Json::Value ret;
                 ret["id"]         = id;
                 ret["title"]      = title;
@@ -796,13 +582,13 @@ void PostController::getPost(const HttpRequestPtr &req,
                     if (!authorImage.empty())
                         ret["author"]["profile_image"] = authorImage;
                 }
-                auto resp = HttpResponse::newHttpJsonResponse(ret);
+                // Vary: bookmarked, and a draft's visibility, depend on who
+                // is asking.
+                auto resp = http_cache::jsonResponse(req, ret, "Cookie");
+                // removeHeader first: addHeader keeps an existing value.
                 if (isDraft) {
-                    resp->addHeader("ETag", etag);
+                    resp->removeHeader("Cache-Control");
                     resp->addHeader("Cache-Control", "private, no-store");
-                    resp->addHeader("Vary", "Cookie");
-                } else {
-                    http_cache::applyCacheHeaders(resp, etag, 0, kVary);
                 }
                 callback(resp);
             };
@@ -1431,77 +1217,24 @@ void PostController::getUserPosts(const HttpRequestPtr &req,
                                  std::function<void(const HttpResponsePtr &)> &&callback,
                                  int userId)
 {
-    auto dbClient = drogon::app().getDbClient();
-    const int limit  = clampLimit(req->getParameter("limit"));
-    std::string cursorParam = req->getParameter("before");
-    if (cursorParam.empty()) cursorParam = req->getParameter("cursor");
-    const int cursor = parseCursor(cursorParam);
+    const int limit = clampLimit(req->getParameter("limit"));
 
-    static const std::string kSqlWithCursor =
-        kFeedSelect() +
-        "WHERE p.user_id = $1 AND p.hidden_at IS NULL AND p.published_at IS NOT NULL "
-        "  AND p.id < $2 "
-        "ORDER BY p.id DESC "
-        "LIMIT $3";
-    static const std::string kSqlFirstPage =
-        kFeedSelect() +
-        "WHERE p.user_id = $1 AND p.hidden_at IS NULL AND p.published_at IS NOT NULL "
-        "ORDER BY p.id DESC "
-        "LIMIT $2";
+    static const std::string kSql =
+        post_meta::feedSelect() + "WHERE p.user_id = $1 AND" +
+        post_meta::kPublicOnly + "AND" + post_meta::olderThan("$2") +
+        post_meta::kNewestFirst + "LIMIT $3::int";
 
-    auto onOk = [callback, req, userId, limit, cursor](const Result& r) {
-        std::int64_t maxTs = 0;
-        std::int64_t minId = 0;
-        for (const auto& row : r) {
-            const auto id = row["id"].as<int64_t>();
-            if (minId == 0 || id < minId) minId = id;
-            const auto ts = http_cache::parseTimestampMicros(
-                                row["updated_at"].as<std::string>());
-            if (ts > maxTs) maxTs = ts;
-        }
-        const std::string etag = http_cache::makeWeakEtag({
-            "user-posts", std::to_string(userId),
-            std::to_string(maxTs),
-            std::to_string(static_cast<int>(r.size())),
-            std::to_string(cursor),
-            std::to_string(limit),
-        });
-        if (http_cache::ifNoneMatchHit(req, etag)) {
-            callback(http_cache::makeNotModified(etag));
-            return;
-        }
-
-        Json::Value ret;
-        ret["posts"] = Json::Value(Json::arrayValue);
-        for (const auto& row : r) {
-            Json::Value post = post_meta::feedRowJson(row);
-            if (!row["published_at"].isNull())
-                post["published_at"] = row["published_at"].as<std::string>();
-            ret["posts"].append(post);
-        }
-
-        ret["next_cursor"] = (static_cast<int>(r.size()) == limit && minId > 0)
-            ? Json::Value(static_cast<Json::Int64>(minId)) : Json::nullValue;
-
-        auto resp = HttpResponse::newHttpJsonResponse(ret);
-        http_cache::applyCacheHeaders(resp, etag);
-        callback(resp);
-    };
-    auto onErr = [callback](const DrogonDbException &e) {
-        LOG_ERROR << "DB Error (getUserPosts): " << e.base().what();
-        Json::Value ret;
-        ret["error"] = "Failed to fetch posts";
-        auto resp = HttpResponse::newHttpJsonResponse(ret);
-        resp->setStatusCode(k500InternalServerError);
-        callback(resp);
-    };
-
-    const auto lim64 = static_cast<std::int64_t>(limit);
-    if (cursor > 0) {
-        dbClient->execSqlAsync(kSqlWithCursor, onOk, onErr, userId, cursor, lim64);
-    } else {
-        dbClient->execSqlAsync(kSqlFirstPage, onOk, onErr, userId, lim64);
-    }
+    drogon::app().getDbClient()->execSqlAsync(
+        kSql,
+        [callback, req, limit](const Result& r) {
+            callback(http_cache::jsonResponse(
+                req, post_meta::feedPageJson(r, limit)));
+        },
+        [callback](const DrogonDbException& e) {
+            LOG_ERROR << "DB Error (getUserPosts): " << e.base().what();
+            callback(errorJson(k500InternalServerError, "Failed to fetch posts"));
+        },
+        userId, cursorParam(req), limit);
 }
 
 void PostController::likePost(const HttpRequestPtr &req,
@@ -1672,26 +1405,12 @@ void PostController::getLikesCount(const HttpRequestPtr &req,
             const long long count = r.empty() ? 0 : r[0]["n"].as<long long>();
             const bool liked = !r.empty() && !r[0]["liked"].isNull() && r[0]["liked"].as<bool>();
 
-            const std::string etag = http_cache::makeWeakEtag({
-                "likes-count", std::to_string(postId),
-                std::to_string(count),
-                liked ? "1" : "0",
-            });
-            constexpr std::string_view kVary = "Cookie";
-
-            if (http_cache::ifNoneMatchHit(req, etag)) {
-                callback(http_cache::makeNotModified(etag, 0, kVary));
-                return;
-            }
-
             Json::Value ret;
             ret["post_id"] = postId;
             ret["likes_count"] = static_cast<Json::Int64>(count);
             ret["liked"] = liked;
 
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
-            http_cache::applyCacheHeaders(resp, etag, 0, kVary);
-            callback(resp);
+            callback(http_cache::jsonResponse(req, ret, "Cookie"));
         },
         [callback](const DrogonDbException &e) {
             LOG_ERROR << "DB Error (getLikesCount): " << e.base().what();

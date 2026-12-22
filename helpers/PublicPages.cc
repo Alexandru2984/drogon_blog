@@ -38,7 +38,7 @@ std::string xmlEscape(const std::string& s)
 // CDATA can't contain "]]>". Replace the closing brace with a split that
 // keeps the visual sequence intact for the consumer (rare in real content
 // but trivial to defuse).
-std::string cdataSafe(const std::string& s)
+std::string cdataSafe(const std::string& raw)
 {
     const std::string s = text::withoutXmlControls(raw);
     std::string out;
@@ -111,7 +111,7 @@ void install(const std::string& siteOrigin)
                 // without `published_at IS NOT NULL`, Atom becomes an
                 // unauthenticated export of every saved draft.
                 " WHERE p.hidden_at IS NULL AND p.published_at IS NOT NULL "
-                " ORDER BY p.id DESC LIMIT 30";
+                " ORDER BY p.published_at DESC, p.id DESC LIMIT 30";
 
             db->execSqlAsync(kSql,
                 [origin, cb](const orm::Result& r) {
@@ -192,7 +192,7 @@ void install(const std::string& siteOrigin)
                 // Draft IDs are private too. Advertising one in the sitemap
                 // leaks its existence and hands crawlers the preview URL.
                 " WHERE hidden_at IS NULL AND published_at IS NOT NULL "
-                " ORDER BY id DESC LIMIT 5000";
+                " ORDER BY published_at DESC, id DESC LIMIT 5000";
 
             db->execSqlAsync(kSql,
                 [origin, cb](const orm::Result& r) {

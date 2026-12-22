@@ -544,18 +544,6 @@ void AuthController::getCurrentUser(const HttpRequestPtr &req,
         try {
             auto user = mapper.findByPrimaryKey(userIdOpt.value());
 
-            const std::string etag = http_cache::makeWeakEtag({
-                std::to_string(user.getValueOfId()),
-                std::to_string(http_cache::parseTimestampMicros(
-                    user.getValueOfUpdatedAt().toDbStringLocal())),
-            });
-            constexpr std::string_view kVary = "Cookie";
-
-            if (http_cache::ifNoneMatchHit(req, etag)) {
-                callback(http_cache::makeNotModified(etag, 0, kVary));
-                return;
-            }
-
             Json::Value ret;
             ret["id"]             = user.getValueOfId();
             ret["username"]       = user.getValueOfUsername();
@@ -569,9 +557,10 @@ void AuthController::getCurrentUser(const HttpRequestPtr &req,
                 ret["role"] = roles::name(*role);
             }
 
-            auto resp = HttpResponse::newHttpJsonResponse(ret);
+            auto resp = http_cache::jsonResponse(req, ret, "Cookie");
+            // On a 304 too: the page may have lost its token cookie while
+            // keeping its cached copy of this response.
             issueCsrfCookie(req, resp);
-            http_cache::applyCacheHeaders(resp, etag, 0, kVary);
             callback(resp);
         } catch (const DrogonDbException &e) {
             LOG_ERROR << "DB Error (me): " << e.base().what();
