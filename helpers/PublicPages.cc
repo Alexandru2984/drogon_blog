@@ -347,13 +347,13 @@ void install(const std::string& siteOrigin)
 
             db->execSqlAsync(kSql,
                 [origin, cb, query, tag, author](const orm::Result& r) {
-                    std::string title = kSite;
-                    if (!r.empty() && !tag.empty()) title += " — " + col(r[0], "tag");
-                    else if (!r.empty() && author)  title += " — " + col(r[0], "author");
+                    std::string feedTitle = kSite;
+                    if (!r.empty() && !tag.empty()) feedTitle += " — " + col(r[0], "tag");
+                    else if (!r.empty() && author)  feedTitle += " — " + col(r[0], "author");
                     std::ostringstream out;
                     out << R"(<?xml version="1.0" encoding="utf-8"?>)" "\n"
                         << R"(<feed xmlns="http://www.w3.org/2005/Atom">)" "\n"
-                        << "  <title>" << xmlEscape(title) << "</title>\n"
+                        << "  <title>" << xmlEscape(feedTitle) << "</title>\n"
                         << "  <link href=\"" << xmlEscape(origin) << "\"/>\n"
                         << "  <link href=\"" << xmlEscape(origin + "/feed.xml" + query)
                         <<       "\" rel=\"self\"/>\n"
