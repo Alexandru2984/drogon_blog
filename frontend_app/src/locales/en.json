@@ -163,7 +163,7 @@
   "comments": {
     "heading": "Comments ({n})",
     "write": "Write a comment",
-    "placeholder": "Write a comment… use @ to mention someone",
+    "placeholder": "Write a comment… use {'@'} to mention someone",
     "post": "Post comment",
     "posting": "Posting…",
     "login": "Log in",

@@ -163,7 +163,7 @@
   "comments": {
     "heading": "Comentarii ({n})",
     "write": "Scrie un comentariu",
-    "placeholder": "Scrie un comentariu… folosește @ ca să menționezi pe cineva",
+    "placeholder": "Scrie un comentariu… folosește {'@'} ca să menționezi pe cineva",
     "post": "Publică",
     "posting": "Se publică…",
     "login": "Autentifică-te",

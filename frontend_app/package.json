@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "lint": "eslint --max-warnings 0 src",
+    "lint": "eslint --max-warnings 0 src && node scripts/check-locales.mjs",
     "lint:fix": "eslint --fix src",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build -o storybook-static"
