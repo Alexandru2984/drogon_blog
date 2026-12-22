@@ -1141,6 +1141,8 @@ footer {
 .section-label { font-family: var(--font-mono); font-size: .75rem; line-height: 1.5; font-weight: 500; letter-spacing: .13em; text-transform: uppercase; color: var(--text-dim); margin: 0 0 1.25rem; }
 .brand-mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; background: var(--accent); color: var(--accent-text); font-family: var(--font-heading); font-size: 1.8rem; font-style: italic; line-height: 1; }
 .brand-caption { display: block; font-family: var(--font-mono); font-size: .625rem; line-height: 1.5; color: var(--text-dim); letter-spacing: .1em; text-transform: uppercase; margin-top: .15rem; }
+/* The smallest phones: the name and two 44px buttons, nothing else. */
+@media (max-width: 23rem) { .brand-caption { display: none; } }
 .nav-search { margin-left: 1.5rem; }
 .nav-search > svg { position: absolute; left: .75rem; top: .8rem; color: var(--text-dim); width: 1.1rem; height: 1.1rem; pointer-events: none; }
 .nav-search input { font-size: .875rem; }
