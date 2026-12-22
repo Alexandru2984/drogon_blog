@@ -1,5 +1,6 @@
 #include "PublicPages.h"
 #include "PostMeta.h"
+#include "Text.h"
 
 #include <drogon/drogon.h>
 #include <json/json.h>
@@ -21,7 +22,7 @@ std::string xmlEscape(const std::string& s)
 {
     std::string out;
     out.reserve(s.size() + 8);
-    for (char c : s) {
+    for (char c : text::withoutXmlControls(s)) {
         switch (c) {
             case '&':  out += "&amp;";  break;
             case '<':  out += "&lt;";   break;
@@ -39,6 +40,7 @@ std::string xmlEscape(const std::string& s)
 // but trivial to defuse).
 std::string cdataSafe(const std::string& s)
 {
+    const std::string s = text::withoutXmlControls(raw);
     std::string out;
     out.reserve(s.size() + 8);
     for (std::size_t i = 0; i < s.size(); ++i) {

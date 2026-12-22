@@ -33,13 +33,11 @@ const std::string& viewSalt()
     static const std::string salt = [] {
         if (const char* env = std::getenv("BLOG_VIEW_SALT"); env && *env)
             return std::string(env);
-        // No configured salt: derive one from the process start. Views
-        // recorded before a restart simply stop deduplicating against those
-        // recorded after, which overcounts slightly and leaks nothing.
-        return security::sha256Hex(
-            std::to_string(reinterpret_cast<std::uintptr_t>(&salt)) + ":" +
-            std::to_string(
-                std::chrono::steady_clock::now().time_since_epoch().count()));
+        // No configured salt: a random one per process. Views recorded before
+        // a restart stop deduplicating against later ones, which overcounts
+        // slightly. It has to be unpredictable: with a guessable salt the
+        // stored hashes could be reversed to IP addresses by brute force.
+        return security::randomToken(32);
     }();
     return salt;
 }
