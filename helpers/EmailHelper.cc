@@ -57,6 +57,14 @@ std::string htmlEscape(const std::string& s)
     return out;
 }
 
+// For the log: enough to tell which provider is refusing mail, not who the
+// person is. Logs outlive an erased account.
+std::string maskAddress(const std::string& email)
+{
+    const auto at = email.rfind('@');
+    return at == std::string::npos ? "***" : "***" + email.substr(at);
+}
+
 struct UploadCtx {
     const char* data;
     std::size_t remaining;
@@ -83,7 +91,7 @@ bool sendSync(const std::string& to, const std::string& subject, const std::stri
     const std::string fromName    = env("SMTP_FROM_NAME");
 
     if (server.empty() || fromEmail.empty()) {
-        LOG_ERROR << "SMTP not configured; dropping email to " << to;
+        LOG_ERROR << "SMTP not configured; dropping email to " << maskAddress(to);
         return false;
     }
 
@@ -121,10 +129,10 @@ bool sendSync(const std::string& to, const std::string& subject, const std::stri
     curl_easy_cleanup(curl);
 
     if (res != CURLE_OK) {
-        LOG_ERROR << "SMTP send to " << to << " failed: " << curl_easy_strerror(res);
+        LOG_ERROR << "SMTP send to " << maskAddress(to) << " failed: " << curl_easy_strerror(res);
         return false;
     }
-    LOG_INFO << "SMTP send to " << to << " OK";
+    LOG_INFO << "SMTP send to " << maskAddress(to) << " OK";
     return true;
 }
 
@@ -146,7 +154,7 @@ void workerLoop()
 void enqueue(Job&& job)
 {
     if (!g_running.load()) {
-        LOG_WARN << "EmailHelper not running; dropping mail to " << job.to;
+        LOG_WARN << "EmailHelper not running; dropping mail to " << maskAddress(job.to);
         return;
     }
     {
