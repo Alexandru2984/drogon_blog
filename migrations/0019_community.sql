@@ -41,7 +41,12 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
 
 -- Same as 0004 plus parent_id. Without it a reply arriving over the
 -- WebSocket was shown as a new top-level comment until the page reloaded.
-CREATE OR REPLACE FUNCTION notify_new_comment() RETURNS TRIGGER AS $$
+-- Dropped and created again rather than replaced: only its owner may replace a
+-- function, and on some installs that is not the role running migrations. The
+-- owner of the schema may drop it.
+DROP TRIGGER IF EXISTS trg_comments_notify ON comments;
+DROP FUNCTION IF EXISTS notify_new_comment();
+CREATE FUNCTION notify_new_comment() RETURNS TRIGGER AS $$
 DECLARE
     author_row RECORD;
 BEGIN
@@ -67,3 +72,6 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+CREATE TRIGGER trg_comments_notify
+AFTER INSERT ON comments
+FOR EACH ROW EXECUTE FUNCTION notify_new_comment();

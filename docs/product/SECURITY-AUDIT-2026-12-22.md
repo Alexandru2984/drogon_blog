@@ -62,6 +62,11 @@ deploy script does not do it. 0018 fails, changing nothing, if two accounts
 differ only by letter case. 0023 creates the trusted `unaccent` extension and
 rewrites `posts` under a lock, which is instant at the current size.
 
+On the live database the trigger functions belong to `postgres`, not to the
+application role, so 0019 recreates its function instead of replacing it. This
+showed up only on the live run: the first attempt stopped there and rolled back.
+A rehearsal has to keep the owners, not just the schema and the data.
+
 Listings changed: they send `excerpt` and counters, no longer `content` and
 `content_html`. The bundled interface is adapted; other API clients should read
 articles from `GET /posts/{id}`.
