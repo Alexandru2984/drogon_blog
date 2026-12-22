@@ -209,6 +209,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Every route is described
+        run: python3 scripts/check-openapi-routes.py
       - name: spectral lint
         run: |
           docker run --rm --user 65534:65534 --read-only --cap-drop=ALL \
@@ -314,6 +316,12 @@ jobs:
             PERFORM 1 FROM users WHERE username='alice' AND email='alice@example.test';
             IF NOT FOUND THEN
               RAISE EXCEPTION 'restored user alice missing or wrong email';
+            END IF;
+            -- The search column is generated through an extension and a
+            -- configuration of our own; both have to survive the trip.
+            PERFORM 1 FROM posts WHERE search @@ websearch_to_tsquery('blog', 'héllo');
+            IF NOT FOUND THEN
+              RAISE EXCEPTION 'search does not work after the restore';
             END IF;
           END $$;
           SQL
