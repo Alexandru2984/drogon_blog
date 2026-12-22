@@ -82,7 +82,7 @@ articles from `GET /posts/{id}`.
 | Rate limits, from outside, switched on | feeds, search, sign-in, reset and account writes refuse at the documented count with `Retry-After` |
 | Pending migrations on a copy of the live schema | applied; the result is identical to a fresh install |
 | Backup and restore of the test database | content, migrations and search intact |
-| clang-tidy, cppcheck, ESLint, `vue-tsc`, Storybook build, translation keys, OpenAPI routes | clean, after fixing the two style findings they raised in new code |
+| clang-tidy, cppcheck, ESLint, `vue-tsc`, Storybook build, translation keys, OpenAPI routes | clean, after fixing the two style findings they raised in new code; the older cppcheck 2.7 in CI also needed two `string_view` false positives marked |
 | gitleaks on the new commits, `npm audit` | no leaks, no known vulnerabilities |
 | CI throughput gates, measured with `ab` | 938 req/s on `/posts`, 990 on an article, 1719 on search; the gates are 500, 500 and 200 |
 

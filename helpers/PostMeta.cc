@@ -54,6 +54,7 @@ namespace {
 // The plain letter behind a two-byte accented one, or 0. Romanian in full
 // (both the comma and the cedilla forms) and the common Western European
 // letters; anything else is dropped from a slug, as before.
+// cppcheck-suppress passedByValue
 char unaccented(std::string_view twoBytes)
 {
     static const std::unordered_map<std::string_view, char> kPlain = [] {

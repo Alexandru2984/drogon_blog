@@ -137,6 +137,7 @@ drogon::HttpResponsePtr makeNotModified(std::string_view etag,
 
 drogon::HttpResponsePtr jsonResponse(const drogon::HttpRequestPtr& req,
                                      const Json::Value& body,
+                                     // cppcheck-suppress passedByValue
                                      std::string_view varyHeader,
                                      int maxAgeSeconds)
 {
