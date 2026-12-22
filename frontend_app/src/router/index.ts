@@ -47,10 +47,25 @@ const routes: RouteRecordRaw[] = [
 
 export const router = createRouter({
   history: createWebHashHistory(),
+// Going back returns to where the reader was, but the list they were in has
+// to load again first. Gives up after a moment and lands as far as it can.
+function tallEnough(top: number): Promise<void> {
+  const deadline = performance.now() + 1500
+  return new Promise(resolve => {
+    const check = () => {
+      const reachable = document.documentElement.scrollHeight - window.innerHeight
+      if (reachable >= top || performance.now() > deadline) resolve()
+      else requestAnimationFrame(check)
+    }
+    check()
+  })
+}
+
   routes,
-  scrollBehavior(to) {
-    if (to.hash) {
-      return { el: to.hash, behavior: 'smooth' }
+  async scrollBehavior(to, from, saved) {
+    if (saved?.top) {
+      await tallEnough(saved.top)
+      return { ...saved, behavior: 'instant' }
     }
     return { top: 0 }
   },
