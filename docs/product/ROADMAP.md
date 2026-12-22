@@ -53,11 +53,15 @@ survive reload, blocked browser storage does not break the article.
 
 Prioritize by observed usage and user feedback, rather than adding empty screens:
 
-1. Author profiles with bio/social links and publication collections/series.
-2. Bookmark collections, reading queue and optional completed-reading state.
-3. Per-user notification preferences, digest email with unsubscribe and throttling.
-4. Comment sorting, mention notifications, user blocking and mute controls.
-5. Editor image alt-text guidance, unsaved-change recovery and revision history.
+1. Bookmark collections and a reading queue.
+2. Digest email with unsubscribe and throttling.
+3. Comment sorting.
+4. Editor image alt-text guidance.
+5. Muting an author without blocking them.
+
+Done in December 2026: series, profile website, polls, notification
+preferences, mentions, comment likes, blocking, version history, author
+statistics, activity chart, quick search, resume reading.
 6. Accessible command palette and quick navigation.
 7. Account email preferences and consent/retention information.
 8. Moderation appeal workflow and actionable abuse monitoring.

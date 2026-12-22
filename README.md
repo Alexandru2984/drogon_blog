@@ -19,12 +19,22 @@ The [5 December redesign and security review](docs/product/SECURITY-AUDIT-2026-1
 records the current local redesign, WebSocket parser hardening, session-bound
 CSRF, draft cache policy and dependency updates, with verification and rollout limits.
 
+The [22 December review](docs/product/SECURITY-AUDIT-2026-12-22.md) covers the
+community features below, the vulnerabilities fixed along the way and what is
+still open.
+
+- Polls, ordered series, version history with restore, author statistics and a
+  yearly activity chart; comment likes and `@` mentions; blocking; notification
+  preferences; quick search on `Ctrl K`; resuming a half-read article.
+- The whole interface and every server message in English and Romanian, checked
+  by `npm run lint` for translation keys that are missing or do not match.
 - Public discovery with most-liked/most-discussed sorting, topic, publication
   period and reading-time filters; filters survive reload through the URL.
 - Reading preferences, focus mode, print layout and protection against stale
   article responses during navigation. Preferences store no article content.
-- Crawlable, responsive public articles at `/preview/posts/{id}`, with canonical,
-  Open Graph and JSON-LD metadata and an explicit link to the interactive view.
+- Crawlable, responsive public pages under `/preview/` for articles, tags,
+  authors, series and the archive, linked to each other, with canonical, Open
+  Graph and JSON-LD metadata and a link to the interactive view.
 - Browser-origin protection, consistent private response policy and a private
   static Drogon 1.9.14 build shared by native/CI/Docker configurations.
 
@@ -237,7 +247,7 @@ drogon_blog/
 
 | Method | Path                  | Auth  | Notes                                |
 |--------|-----------------------|-------|--------------------------------------|
-| GET    | `/posts`              | —     | Single JOIN, ordered by created_at   |
+| GET    | `/posts`              | —     | Newest first; an `excerpt`, not the article |
 | GET    | `/posts/{id}`         | —     | Single JOIN with author              |
 | POST   | `/posts`              | ✓     |                                      |
 | PUT    | `/posts/{id}`         | owner |                                      |
@@ -247,10 +257,14 @@ drogon_blog/
 | DELETE | `/posts/{id}/like`    | ✓     |                                      |
 | GET    | `/posts/{id}/likes`   | —     |                                      |
 | GET    | `/posts/search?q=`    | —     | Full-text search, ranked + highlighted |
+| POST   | `/posts/{id}/poll/vote` | ✓   | One vote each; voting again moves it |
+| GET    | `/posts/{id}/revisions` | owner | Earlier versions                   |
+| GET    | `/series/{id}`        | —     | A series in reading order            |
+| GET    | `/account/stats`      | ✓     | Totals, 30 days of views, top posts  |
 
 ### Comments, Users, Messages
 
-See `controllers/CommentController.h`, `UserController.h`, `MessageController.h` — same shape.
+The full description is [`openapi/blog.openapi.yaml`](openapi/blog.openapi.yaml); CI fails when a route is missing from it.
 
 ## Markdown & cursor pagination
 
@@ -276,7 +290,9 @@ GET /posts?limit=20&before=42   -> next page, oldest known id was 42
 
 `posts.search` is a `tsvector` column maintained as `GENERATED ALWAYS … STORED` from the title (weight `A`) and content (weight `B`), backed by a GIN index `idx_posts_search`. Because it's a generated column, every `INSERT`/`UPDATE` keeps the index live with no application logic and no triggers to babysit.
 
-`GET /posts/search?q=…` builds the query with `websearch_to_tsquery('english', …)`, which tolerates raw user input (quoted phrases, `OR`, `-negate`) without throwing on punctuation. Results are ordered by `ts_rank` and snippets are produced server-side via `ts_headline` with `<mark>` highlights:
+The `blog` text search configuration is English stemming behind the `unaccent` extension, so `stiri` finds `știri` and the other way round. `unaccent` is a trusted extension: the owner of the database can create it.
+
+`GET /posts/search?q=…` builds the query with `websearch_to_tsquery('blog', …)`, which tolerates raw user input (quoted phrases, `OR`, `-negate`) without throwing on punctuation. Results are ordered by `ts_rank` and snippets are produced server-side via `ts_headline` with `<mark>` highlights:
 
 ```json
 {
@@ -300,6 +316,8 @@ GET /posts?limit=20&before=42   -> next page, oldest known id was 42
 The title-weighted hit is first because A > B; both posts appear in the same single round-trip via `execSqlAsync`.
 
 ## Schema
+
+The core tables; [`migrations/`](migrations/) has the rest and is the authority.
 
 ```sql
 users          (id IDENTITY, username, email, password_hash, profile_image,
@@ -341,10 +359,12 @@ The Playwright suite drives a real browser: register → login → markdown post
 
 | Endpoint                 | What it serves                                                                       |
 |--------------------------|--------------------------------------------------------------------------------------|
-| `GET /feed.xml`          | Atom 1.0 feed of the 30 most recent posts, `Content-Type: application/atom+xml`.     |
-| `GET /preview/posts/{id}`| Plain HTML carrying `og:title` / `og:description` / `og:url` / `twitter:card` meta tags plus a `<meta http-equiv="refresh">` that bounces human visitors to the SPA hash URL. |
+| `GET /feed.xml`          | Atom 1.0 feed of the 30 newest posts; `?tag=slug` or `?author=id` narrows it.        |
+| `GET /preview/posts/{id}`| The article as plain HTML with Open Graph, Twitter Card and JSON-LD data. No redirect: a visitor can read it there or continue in the app. |
+| `GET /preview/archive`, `/preview/tags/{slug}`, `/preview/authors/{id}`, `/preview/series/{id}` | Lists of articles, 50 to a page. |
+| `GET /sitemap.xml`       | Every one of the pages above that has something published.                            |
 
-Hash routing (forced by the email verification / reset links shipped to existing users) hides post-specific content from link-preview crawlers, since everything after `#` is client-side. The `/preview/...` route is the bypass: share links go there, bots get a rich snippet, real users land in the SPA on the next tick.
+Hash routing (forced by the email verification / reset links shipped to existing users) hides post-specific content from link-preview crawlers, since everything after `#` is client-side. The `/preview/...` pages are the way around that: share links go there, and a crawler that finds one can follow links to all of them. Links that members put in their posts carry `rel="nofollow ugc"`.
 
 ## Profile-image pipeline (libvips)
 

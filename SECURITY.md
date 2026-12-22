@@ -4,6 +4,9 @@ This document captures the threat model the blog is built against, the
 findings of a self-audit performed in May 2026, and the controls that
 mitigate each issue. It also describes how to report a vulnerability.
 
+Later reviews are kept as dated reports in [`docs/product/`](docs/product/);
+the latest is [22 December 2026](docs/product/SECURITY-AUDIT-2026-12-22.md).
+
 ---
 
 ## Threat model
@@ -127,18 +130,6 @@ control.
   `METRICS_TOKEN` can read it. It is additionally unreachable from outside
   (nginx returns 404, the listener binds to loopback), so the token is a second
   layer rather than the only one.
-
-- **The production host runs Drogon 1.9.11 while the container image pins
-  1.9.13.** No CVE forces alignment: the disclosed Drogon advisories
-  (CVE-2022-25297 < 1.7.5, CVE-2022-3959 ≤ 1.8.1) are all far behind 1.9.11,
-  and the 1.9.12/1.9.13 notes carry no security advisory. The only
-  security-shaped change in the gap is 1.9.13's "fix parsing invalid numbers in
-  HTTP headers" (defensive) and an `execvp`-for-`system` change in
-  `SharedLibManager`, which is unreachable here (`load_dynamic_views` is
-  `false`). The drift is therefore a fidelity issue — CI/Docker exercise a
-  different framework build than production — not an exposure. Close it by
-  standardising both on one version (rebuild the host to 1.9.13, or pin the
-  image/README to 1.9.11) whenever the app is next rebuilt; there is no urgency.
 
 ---
 

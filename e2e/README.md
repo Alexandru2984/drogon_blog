@@ -64,3 +64,14 @@ against the rate limiter even when one is active.
 | `posts.spec.ts`     | create markdown post, render check, comment, feed ordering, search    |
 | `public.spec.ts`    | `/feed.xml` shape and presence; `/preview/posts/{id}` OG/Twitter tags |
 | `moderation-and-comments.spec.ts` | edit and delete own comments, a deleted parent keeping its replies; report → moderation queue → hidden everywhere |
+| `community.spec.ts` | poll in a series, voting, the same pages without the app; quick search from the keyboard; blocking |
+| `discovery-reader.spec.ts` | discovery sorting and filters, reading preferences, slow-navigation race |
+| `app-shell.spec.ts` | mobile menu focus and names, header size at narrow widths, tags page |
+| `2fa-totp.spec.ts`, `2fa-webauthn.spec.ts` | authenticator app, recovery codes used once, passkeys |
+| `password-reset.spec.ts` | reset by link, mismatch, a token cannot be replayed |
+| `security-boundaries.spec.ts` | CSRF binding, foreign origins, hostile Markdown, drafts, deep WebSocket JSON |
+| `websocket-messages.spec.ts` | live messages, connection and control limits |
+| `response-privacy.spec.ts` | private answers are never stored |
+
+The browser resolves only the target host: nothing in a run reaches analytics
+or any other outside service.
