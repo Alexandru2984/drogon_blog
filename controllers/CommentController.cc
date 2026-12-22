@@ -1,5 +1,9 @@
 #include "CommentController.h"
+#include "../helpers/Api.h"
+#include "../helpers/Community.h"
+#include "../helpers/Db.h"
 #include "../helpers/Notifications.h"
+#include "../helpers/PostMeta.h"
 #include "../models/Comments.h"
 #include "../models/Users.h"
 #include "../helpers/HttpCache.h"
@@ -12,6 +16,7 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <vector>
 
 using namespace drogon;
 using namespace drogon::orm;
@@ -23,6 +28,15 @@ namespace {
 // but the stored content itself is bounded here so a single comment
 // can't be a DoS vector on subsequent renders / list responses.
 constexpr std::size_t kMaxCommentBytes = std::size_t{10} * 1024;
+
+HttpResponsePtr commentError(HttpStatusCode code, const std::string& msg)
+{
+    Json::Value ret;
+    ret["error"] = msg;
+    auto resp = HttpResponse::newHttpJsonResponse(ret);
+    resp->setStatusCode(code);
+    return resp;
+}
 }
 
 void CommentController::getPostComments(const HttpRequestPtr &req,
@@ -38,7 +52,13 @@ void CommentController::getPostComments(const HttpRequestPtr &req,
     static const char* kSql =
         "SELECT c.id, c.content, c.created_at, c.updated_at, c.parent_id, c.deleted_at, "
         "       u.id AS author_id, u.username AS author_username, "
-        "       u.profile_image AS author_profile_image "
+        "       u.profile_image AS author_profile_image, "
+        "       (SELECT count(*) FROM comment_likes cl WHERE cl.comment_id = c.id) AS likes, "
+        "       EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id "
+        "                  AND cl.user_id = $2::int) AS liked, "
+        "       (SELECT json_agg(json_build_object('id', m.id, 'username', m.username))::text "
+        "          FROM comment_mentions cm JOIN users m ON m.id = cm.user_id "
+        "         WHERE cm.comment_id = c.id AND m.deleted_at IS NULL) AS mentions "
         "FROM comments c "
         // The thread inherits the post's visibility. Filtering only on
         // c.hidden_at made hiding a post a half-measure: the post left every
@@ -47,10 +67,8 @@ void CommentController::getPostComments(const HttpRequestPtr &req,
         // discussed and left the discussion. An INNER JOIN also means a
         // comment can never outlive the visibility of what it replies to.
         //
-        // Deliberately not viewer-dependent: the response is ETagged and
-        // cacheable, and making the row set depend on the session would
-        // require Vary: Cookie on a hot public path. Drafts have no comments
-        // to show anyway — createComment refuses them below.
+        // The rows do not depend on the viewer, only the `liked` flag does.
+        // Drafts have no comments to show: createComment refuses them below.
         "JOIN posts p ON p.id = c.post_id "
         "            AND p.hidden_at IS NULL "
         "            AND p.published_at IS NOT NULL "
@@ -96,10 +114,17 @@ void CommentController::getPostComments(const HttpRequestPtr &req,
                         if (!img.empty()) commentJson["author"]["profile_image"] = img;
                     }
                 }
+                if (!tombstoned) {
+                    commentJson["likes"] = row["likes"].as<Json::Int64>();
+                    commentJson["liked"] = row["liked"].as<bool>();
+                    if (!row["mentions"].isNull())
+                        commentJson["mentions"] = post_meta::tagsFromJson(
+                            row["mentions"].as<std::string>());
+                }
                 ret["comments"].append(commentJson);
             }
 
-            callback(http_cache::jsonResponse(req, ret));
+            callback(http_cache::jsonResponse(req, ret, "Cookie"));
         },
         [callback](const DrogonDbException& e) {
             LOG_ERROR << "DB Error (comments): " << e.base().what();
@@ -109,7 +134,7 @@ void CommentController::getPostComments(const HttpRequestPtr &req,
             resp->setStatusCode(k500InternalServerError);
             callback(resp);
         },
-        postId);
+        postId, api::viewer(req).value_or(0));
 }
 
 void CommentController::createComment(const HttpRequestPtr &req,
@@ -225,14 +250,26 @@ void CommentController::createComment(const HttpRequestPtr &req,
             }
             parentAuthorId = parent[0]["user_id"].as<int>();
         }
+        if (community::hasBlocked(dbClient, postAuthorId, userId) ||
+            (parentAuthorId > 0 &&
+             community::hasBlocked(dbClient, parentAuthorId, userId))) {
+            callback(commentError(k403Forbidden,
+                "This person does not accept interactions from you"));
+            return;
+        }
 
         // Raw SQL rather than the ORM mapper: parent_id was added in 0014
         // and the generated model has no accessor for it.
-        auto ins = dbClient->execSqlSync(
-            "INSERT INTO comments (post_id, user_id, content, parent_id) "
-            "VALUES ($1, $2, $3, NULLIF($4::int, 0)) "
-            "RETURNING id, created_at",
-            postId, userId, content, parentId);
+        Result ins(nullptr);
+        std::vector<int> mentioned;
+        db::inTransaction(dbClient, [&](const DbClientPtr& tx) {
+            ins = tx->execSqlSync(
+                "INSERT INTO comments (post_id, user_id, content, parent_id) "
+                "VALUES ($1, $2, $3, NULLIF($4::int, 0)) "
+                "RETURNING id, created_at",
+                postId, userId, content, parentId);
+            mentioned = community::syncMentions(tx, ins[0]["id"].as<int>(), content);
+        });
         const int newId = ins[0]["id"].as<int>();
 
         // Notify, in order of who most wants to know.
@@ -256,6 +293,14 @@ void CommentController::createComment(const HttpRequestPtr &req,
                                 notifications::Kind::Comment, postId, newId);
         }
 
+        // Whoever was already told about the reply or the comment is not
+        // told a second time that it names them.
+        for (const int id : mentioned) {
+            if (id == postAuthorId || id == parentAuthorId) continue;
+            notifications::emit(dbClient, id, userId,
+                                notifications::Kind::Mention, postId, newId);
+        }
+
         Json::Value ret;
         ret["message"] = "Comment created successfully";
         ret["comment"]["id"]         = newId;
@@ -277,17 +322,6 @@ void CommentController::createComment(const HttpRequestPtr &req,
     }
         });
 }
-
-namespace {
-HttpResponsePtr commentError(HttpStatusCode code, const std::string& msg)
-{
-    Json::Value ret;
-    ret["error"] = msg;
-    auto resp = HttpResponse::newHttpJsonResponse(ret);
-    resp->setStatusCode(code);
-    return resp;
-}
-} // namespace
 
 void CommentController::updateComment(const HttpRequestPtr &req,
                                      std::function<void(const HttpResponsePtr &)> &&callback,
@@ -330,7 +364,7 @@ void CommentController::updateComment(const HttpRequestPtr &req,
                 // A tombstone is not there to edit: letting its author
                 // rewrite "[deleted]" would quietly undo the deletion.
                 const auto owner = db->execSqlSync(
-                    "SELECT user_id FROM comments "
+                    "SELECT user_id, post_id FROM comments "
                     " WHERE id = $1 AND deleted_at IS NULL",
                     commentId);
                 if (owner.empty()) {
@@ -351,6 +385,10 @@ void CommentController::updateComment(const HttpRequestPtr &req,
                 if (r.empty()) {
                     callback(commentError(k404NotFound, "Comment not found"));
                     return;
+                }
+                for (const int id : community::syncMentions(db, commentId, newContent)) {
+                    notifications::emit(db, id, userId, notifications::Kind::Mention,
+                                        owner[0]["post_id"].as<int>(), commentId);
                 }
                 Json::Value ret;
                 ret["message"] = "Comment updated successfully";

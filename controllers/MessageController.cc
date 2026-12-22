@@ -1,6 +1,7 @@
 #include "MessageController.h"
 #include "../models/Messages.h"
 #include "../models/Users.h"
+#include "../helpers/Community.h"
 #include "../helpers/HttpCache.h"
 #include "../helpers/Presence.h"
 #include "../helpers/Roles.h"
@@ -412,6 +413,17 @@ void MessageController::sendMessage(const HttpRequestPtr &req,
                 ret["error"] = "Recipient not found";
                 auto resp = HttpResponse::newHttpJsonResponse(ret);
                 resp->setStatusCode(k404NotFound);
+                callback(resp);
+                return;
+            }
+            // Either direction: someone who blocked a person should not be able
+            // to write to them and leave them no way to answer.
+            if (community::hasBlocked(dbClient, receiverId, userIdOpt.value()) ||
+                community::hasBlocked(dbClient, userIdOpt.value(), receiverId)) {
+                Json::Value ret;
+                ret["error"] = "You cannot message this person";
+                auto resp = HttpResponse::newHttpJsonResponse(ret);
+                resp->setStatusCode(k403Forbidden);
                 callback(resp);
                 return;
             }

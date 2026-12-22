@@ -1,4 +1,5 @@
 #include "SocialController.h"
+#include "../helpers/Community.h"
 #include "../helpers/Notifications.h"
 #include "../helpers/PostMeta.h"
 #include "../helpers/Roles.h"
@@ -231,6 +232,13 @@ void SocialController::follow(const HttpRequestPtr &req,
                 Json::Value ret;
                 ret["error"] = "User not found";
                 callback(jsonWith(ret, k404NotFound));
+                return;
+            }
+            if (community::hasBlocked(db, userId, me.value()) ||
+                community::hasBlocked(db, me.value(), userId)) {
+                Json::Value ret;
+                ret["error"] = "You cannot follow this person";
+                callback(jsonWith(ret, k403Forbidden));
                 return;
             }
             auto r = db->execSqlSync(

@@ -17,6 +17,8 @@ const char* kindName(Kind k)
         case Kind::Follow:  return "follow";
         case Kind::NewPost: return "new_post";
         case Kind::Like:    return "like";
+        case Kind::Mention: return "mention";
+        case Kind::CommentLike: return "comment_like";
     }
     // Unreachable for a valid enum value, but the CHECK constraint would
     // reject anything else anyway, so failing here is louder than silently
@@ -39,8 +41,20 @@ void emit(const DbClientPtr& db,
     try {
         db->execSqlSync(
             "INSERT INTO notifications (user_id, actor_id, kind, post_id, comment_id) "
-            "VALUES ($1, $2, $3, "
-            "        NULLIF($4::int, 0), NULLIF($5::int, 0))",
+            "SELECT $1::int, $2::int, $3::text, "
+            "       NULLIF($4::int, 0), NULLIF($5::int, 0) "
+            " WHERE NOT EXISTS (SELECT 1 FROM user_blocks "
+            "                    WHERE blocker_id = $1::int AND blocked_id = $2::int) "
+            "   AND NOT EXISTS (SELECT 1 FROM notification_mutes "
+            "                    WHERE user_id = $1::int AND kind = $3::text) "
+            // Likes and follows can be undone and redone at will. Telling the
+            // recipient once is enough; more would be a way to pester them.
+            "   AND ($3::text NOT IN ('like', 'comment_like', 'follow') "
+            "        OR NOT EXISTS (SELECT 1 FROM notifications n "
+            "                        WHERE n.user_id = $1::int AND n.actor_id = $2::int "
+            "                          AND n.kind = $3::text "
+            "                          AND n.post_id IS NOT DISTINCT FROM NULLIF($4::int, 0) "
+            "                          AND n.comment_id IS NOT DISTINCT FROM NULLIF($5::int, 0)))",
             recipientUserId, actorUserId, kindName(kind), postId, commentId);
     } catch (const DrogonDbException& e) {
         // Best-effort by design: see the header. The action that triggered
@@ -64,6 +78,8 @@ void emitNewPostToFollowers(const DbClientPtr& db, int authorUserId, int postId)
             "SELECT f.follower_id, $1, 'new_post', $2 "
             "  FROM follows f "
             " WHERE f.followee_id = $1 "
+            "   AND NOT EXISTS (SELECT 1 FROM notification_mutes m "
+            "                    WHERE m.user_id = f.follower_id AND m.kind = 'new_post') "
             "   AND NOT EXISTS ("
             "       SELECT 1 FROM notifications n "
             "        WHERE n.user_id = f.follower_id "

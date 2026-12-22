@@ -329,6 +329,21 @@ void AuthController::exportAccountData(
                         "  FROM user_sessions WHERE user_id = $1 "
                         " ORDER BY created_at", uid));
 
+                    out["comment_likes"] = rowsToArray(db->execSqlSync(
+                        "SELECT comment_id, created_at FROM comment_likes "
+                        " WHERE user_id = $1 ORDER BY created_at", uid),
+                        {"comment_id"});
+                    // Whom they blocked. That someone blocked *them* is the
+                    // other person's information, as with reports below.
+                    out["blocked_users"] = rowsToArray(db->execSqlSync(
+                        "SELECT u.id, u.username, b.created_at FROM user_blocks b "
+                        "  JOIN users u ON u.id = b.blocked_id "
+                        " WHERE b.blocker_id = $1 ORDER BY b.created_at", uid),
+                        {"id"});
+                    out["muted_notifications"] = rowsToArray(db->execSqlSync(
+                        "SELECT kind FROM notification_mutes "
+                        " WHERE user_id = $1 ORDER BY kind", uid));
+
                     // Reports the person filed. Not reports filed *about*
                     // them: those are somebody else's statement, and
                     // handing them over would deanonymise the reporter.
@@ -500,6 +515,15 @@ void AuthController::deleteAccount(
                     counts["notifications"] = del(
                         "DELETE FROM notifications "
                         " WHERE user_id = $1 OR actor_id = $1");
+                    counts["comment_likes"] = del(
+                        "DELETE FROM comment_likes WHERE user_id = $1");
+                    counts["mentions"] = del(
+                        "DELETE FROM comment_mentions WHERE user_id = $1");
+                    counts["blocks"] = del(
+                        "DELETE FROM user_blocks "
+                        " WHERE blocker_id = $1 OR blocked_id = $1");
+                    counts["notification_mutes"] = del(
+                        "DELETE FROM notification_mutes WHERE user_id = $1");
                     counts["reports"] = del(
                         "DELETE FROM reports WHERE reporter_id = $1");
                     counts["reset_tokens"] = del(

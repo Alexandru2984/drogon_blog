@@ -20,9 +20,15 @@ enum class Kind {
     Follow,    // someone followed you
     NewPost,   // an author you follow published something
     Like,      // someone liked your post
+    Mention,     // someone wrote @you in a comment
+    CommentLike, // someone liked your comment
 };
 
 const char* kindName(Kind k);
+
+// Every kind, as stored; what the preferences endpoint accepts.
+inline constexpr const char* kAllKinds[] = {
+    "comment", "reply", "follow", "new_post", "like", "mention", "comment_like"};
 
 // Create one notification. Silently does nothing when recipient == actor:
 // nobody needs telling about their own actions, and filtering here means no
