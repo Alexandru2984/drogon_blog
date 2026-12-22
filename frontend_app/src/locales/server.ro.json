@@ -68,5 +68,6 @@
   "No file uploaded": "Nu ai ales niciun fișier",
   "Exactly one image file is required": "Alege o singură imagine",
   "Text must be valid UTF-8": "Textul conține caractere invalide",
-  "That password has appeared in a public data breach — pick one you have not used elsewhere": "Parola a apărut într-o scurgere publică de date. Alege una pe care nu ai mai folosit-o"
+  "That password has appeared in a public data breach — pick one you have not used elsewhere": "Parola a apărut într-o scurgere publică de date. Alege una pe care nu ai mai folosit-o",
+  "Confirm your email address first": "Confirmă întâi adresa de email, din linkul primit"
 }

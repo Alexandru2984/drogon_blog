@@ -442,3 +442,36 @@ DROGON_TEST(Moderation_ReportsKeepWhatWasReported)
     }
     CHECK(seen);
 }
+
+// BLOG_REQUIRE_VERIFIED_EMAIL, switched on for these requests only: the
+// suite shares one server and every other test posts without confirming.
+DROGON_TEST(Moderation_UnconfirmedAccountsCannotPublishWhenThatIsRequired)
+{
+    test_support::SyncClient c;
+    REQUIRE(c.signUp("uv_" + test_support::unique()));
+    const auto strict = [&](HttpMethod method, const std::string& path, Json::Value body) {
+        auto req = HttpRequest::newHttpJsonRequest(body);
+        req->setMethod(method);
+        req->setPath(path);
+        req->addHeader("X-Test-Require-Verified-Email", "1");
+        return c.send(req);
+    };
+    Json::Value post;
+    post["title"]   = "T";
+    post["content"] = "C";
+    Json::Value message;
+    message["receiver_id"] = c.id;
+    message["content"]     = "hi";
+
+    CHECK(strict(Post, "/posts", post)->getStatusCode() == k403Forbidden);
+    CHECK(strict(Post, "/POSTS", post)->getStatusCode() == k403Forbidden);
+    CHECK(strict(Post, "/messages", message)->getStatusCode() == k403Forbidden);
+    // Their own data and settings stay within reach.
+    Json::Value bio;
+    bio["bio"] = "still mine";
+    CHECK(strict(Put, "/users/profile", bio)->getStatusCode() == k200OK);
+
+    drogon::app().getDbClient()->execSqlSync(
+        "UPDATE users SET email_verified = 1 WHERE id = $1", c.id);
+    CHECK(strict(Post, "/posts", post)->getStatusCode() == k201Created);
+}

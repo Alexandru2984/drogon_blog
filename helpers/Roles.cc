@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <memory>
 #include <shared_mutex>
+#include <string>
 #include <unordered_set>
 
 namespace roles {
@@ -31,6 +34,45 @@ bool exemptPath(const std::string& path)
     std::transform(lower.begin(), lower.end(), lower.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return lower.rfind("/auth/", 0) == 0;
+}
+
+// Opt-in: only accounts with a confirmed address may publish. Off by default
+// because it depends on working outbound mail, and without that nobody could
+// ever confirm.
+bool verifiedEmailRequired([[maybe_unused]] const drogon::HttpRequestPtr& req)
+{
+#if defined(BLOG_TEST_BUILD)
+    if (req->getHeader("X-Test-Require-Verified-Email") == "1") return true;
+#endif
+    static const bool on = [] {
+        const char* v = std::getenv("BLOG_REQUIRE_VERIFIED_EMAIL");
+        return v && std::string(v) == "1";
+    }();
+    return on;
+}
+
+// Whatever puts something in front of other people: posts, comments and
+// private messages. Deleting, account settings and reports stay open, so
+// nobody is locked out of their own data or of asking for help.
+bool publishes(const drogon::HttpRequestPtr& req)
+{
+    if (req->getMethod() == drogon::Delete) return false;
+    std::string path = req->getPath();
+    std::transform(path.begin(), path.end(), path.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (const char* prefix : {"/posts", "/comments", "/messages"}) {
+        if (path.rfind(prefix, 0) == 0) return true;
+    }
+    return false;
+}
+
+drogon::HttpResponsePtr forbidden(const char* message)
+{
+    Json::Value body;
+    body["error"] = message;
+    auto resp = drogon::HttpResponse::newHttpJsonResponse(body);
+    resp->setStatusCode(drogon::k403Forbidden);
+    return resp;
 }
 
 } // namespace
@@ -250,15 +292,34 @@ void install()
             auto session = req->session();
             if (!session) { proceed(); return; }
             auto userId = session->getOptional<int>("user_id");
-            if (!userId || !isBanned(*userId)) { proceed(); return; }
+            if (!userId) { proceed(); return; }
 
             // Reading is still allowed — this only gates writes. A ban is
             // "you cannot contribute", not "you cannot see the site".
-            Json::Value body;
-            body["error"] = "Your account is suspended";
-            auto resp = drogon::HttpResponse::newHttpJsonResponse(body);
-            resp->setStatusCode(drogon::k403Forbidden);
-            respond(resp);
+            if (isBanned(*userId)) {
+                respond(forbidden("Your account is suspended"));
+                return;
+            }
+            if (!verifiedEmailRequired(req) || !publishes(req)) {
+                proceed();
+                return;
+            }
+
+            auto answer = std::make_shared<drogon::AdviceCallback>(std::move(respond));
+            auto next   = std::make_shared<drogon::AdviceChainCallback>(std::move(proceed));
+            drogon::app().getDbClient()->execSqlAsync(
+                "SELECT 1 FROM users WHERE id = $1 AND email_verified = 1",
+                [answer, next](const drogon::orm::Result& r) {
+                    if (r.empty()) (*answer)(forbidden("Confirm your email address first"));
+                    else           (*next)();
+                },
+                [answer](const drogon::orm::DrogonDbException& e) {
+                    LOG_ERROR << "verified-email check failed: " << e.base().what();
+                    auto resp = forbidden("Internal server error");
+                    resp->setStatusCode(drogon::k500InternalServerError);
+                    (*answer)(resp);
+                },
+                *userId);
         });
 }
 
