@@ -79,11 +79,21 @@ struct Client {
 
 // ------------------------------------------------------------------ pure
 
-// Slugging is what makes "C++", "c++" and " C ++ " one tag rather than
-// three. Everything here is a case that would otherwise fragment a tag.
+// Slugging is what makes "Web Dev", "web_dev" and " Web  Dev " one tag
+// rather than three. Everything here is a case that would otherwise fragment a tag.
 DROGON_TEST(PostMeta_SlugifyFoldsEquivalentSpellings)
 {
-    CHECK(post_meta::slugify("C++")        == "c");
+    // Three languages, three tags.
+    CHECK(post_meta::slugify("C")          == "c");
+    CHECK(post_meta::slugify("C++")        == "cpp");
+    CHECK(post_meta::slugify("C#")         == "csharp");
+    CHECK(post_meta::slugify("#homelab")   == "homelab");
+    // Diacritics are folded, not dropped: "știri" used to become "tiri".
+    CHECK(post_meta::slugify("Știri")      == "stiri");
+    CHECK(post_meta::slugify("ŞTIRI")      == "stiri");
+    CHECK(post_meta::slugify("stiri")      == "stiri");
+    CHECK(post_meta::slugify("Învățare automată") == "invatare-automata");
+    CHECK(post_meta::slugify("日本 café")  == "cafe");
     CHECK(post_meta::slugify("c++")        == post_meta::slugify("C++"));
     CHECK(post_meta::slugify("Web Dev")    == "web-dev");
     CHECK(post_meta::slugify("web_dev")    == "web-dev");
@@ -107,18 +117,19 @@ DROGON_TEST(PostMeta_SlugifyFoldsEquivalentSpellings)
     // Bounded, so the CHECK constraint's 39-character limit cannot be hit
     // by a long tag.
     CHECK(post_meta::slugify(std::string(200, 'a')).size() <= 39);
+    CHECK(post_meta::slugify(std::string(38, 'a') + "#").size() <= 39);
 }
 
 DROGON_TEST(PostMeta_ParseTagsDeduplicatesAndCaps)
 {
     Json::Value arr(Json::arrayValue);
-    arr.append("C++"); arr.append("c++"); arr.append("CPP");
+    arr.append("C++"); arr.append("c++"); arr.append("CPP"); arr.append("C");
     auto tags = post_meta::parseTags(arr);
-    // "C++" and "c++" fold together; "CPP" is a different slug.
+    // Three spellings of one language fold together; C is another one.
     REQUIRE(tags.size() == 2);
-    CHECK(tags[0].slug  == "c");
+    CHECK(tags[0].slug  == "cpp");
     CHECK(tags[0].label == "C++");   // first spelling wins for display
-    CHECK(tags[1].slug  == "cpp");
+    CHECK(tags[1].slug  == "c");
 
     // A comma-separated string is accepted too — a client building the
     // field from a text input will send exactly this.

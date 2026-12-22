@@ -390,15 +390,21 @@ void PostController::searchPosts(const HttpRequestPtr &req,
     // entity, so the only real HTML left in the output is the
     // <mark> wrapping ts_headline inserts itself.
     static const char* kSql =
-        "WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query) "
+        "WITH q AS (SELECT websearch_to_tsquery('blog', $1) AS query) "
         "SELECT p.id, p.title, "
-        "       ts_headline('english', "
+        "       ts_headline('blog', coalesce("
+        // The rendered text without its tags, so a snippet does not show
+        // Markdown marks. cmark has already escaped what the author typed;
+        // the outer replace covers a tag the pattern could not close.
+        "         replace(regexp_replace(p.content_html, '<[^>]*>', ' ', 'g'), "
+        "                 '<', '&lt;'), "
+        // Rows from before rendering was stored.
         "         replace(replace(replace(replace(replace(p.content, "
         "             '&', '&amp;'), "
         "             '<', '&lt;'), "
         "             '>', '&gt;'), "
         "             '\"', '&quot;'), "
-        "             '''', '&#39;'), "
+        "             '''', '&#39;')), "
         "         q.query, "
         "         'MaxFragments=2,MaxWords=24,MinWords=8,"
         "ShortWord=2,StartSel=<mark>,StopSel=</mark>') AS snippet, "

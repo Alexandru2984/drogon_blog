@@ -12,6 +12,9 @@
 #include <mutex>
 #include <sstream>
 #include <unordered_set>
+#include <utility>
+#include <unordered_map>
+#include <string_view>
 
 using namespace drogon;
 using namespace drogon::orm;
@@ -46,17 +49,54 @@ const std::string& viewSalt()
 
 // ------------------------------------------------------------------ tags
 
+namespace {
+
+// The plain letter behind a two-byte accented one, or 0. Romanian in full
+// (both the comma and the cedilla forms) and the common Western European
+// letters; anything else is dropped from a slug, as before.
+char unaccented(std::string_view twoBytes)
+{
+    static const std::unordered_map<std::string_view, char> kPlain = [] {
+        std::unordered_map<std::string_view, char> m;
+        const std::pair<char, std::string_view> groups[] = {
+            {'a', "ăĂâÂáÁàÀäÄãÃåÅ"}, {'e', "éÉèÈêÊëË"}, {'i', "îÎíÍìÌïÏ"},
+            {'o', "óÓòÒôÔöÖõÕőŐ"},   {'u', "úÚùÙûÛüÜűŰ"}, {'s', "șȘşŞšŠ"},
+            {'t', "țȚţŢ"},           {'c', "çÇčČ"},     {'n', "ñÑ"}, {'z', "žŽ"},
+        };
+        for (const auto& [plain, letters] : groups) {
+            for (std::size_t i = 0; i + 1 < letters.size(); i += 2)
+                m.emplace(letters.substr(i, 2), plain);
+        }
+        return m;
+    }();
+    const auto it = kPlain.find(twoBytes);
+    return it == kPlain.end() ? '\0' : it->second;
+}
+
+} // namespace
+
 std::string slugify(const std::string& raw)
 {
     std::string out;
     out.reserve(raw.size());
     bool lastWasHyphen = true;   // true so a leading hyphen is swallowed
 
-    for (const char c : raw) {
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        const char c = raw[i];
         const unsigned char u = static_cast<unsigned char>(c);
-        if (std::isalnum(u)) {
+        if (u < 0x80 && std::isalnum(u)) {
             out.push_back(lower(c));
             lastWasHyphen = false;
+        } else if (const char plain =
+                       unaccented(std::string_view(raw).substr(i, 2))) {
+            out.push_back(plain);
+            lastWasHyphen = false;
+            ++i;
+        } else if (!lastWasHyphen && c == '#') {
+            out += "sharp";             // C#, F#; a leading # is just dropped
+        } else if (!lastWasHyphen && raw.compare(i, 2, "++") == 0) {
+            out += "pp";                // C++ is not C
+            ++i;
         } else if (c == ' ' || c == '-' || c == '_' || c == '.' || c == '/') {
             // Separators collapse into a single hyphen. Everything else
             // (punctuation, emoji, control bytes, the non-ASCII part of a
@@ -70,6 +110,7 @@ std::string slugify(const std::string& raw)
         if (out.size() >= 39) break;
     }
 
+    if (out.size() > 39) out.resize(39);
     while (!out.empty() && out.back() == '-') out.pop_back();
     return out;
 }

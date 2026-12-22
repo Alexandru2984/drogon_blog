@@ -2,6 +2,8 @@
 #include <drogon/drogon_test.h>
 #include <drogon/HttpClient.h>
 
+#include "SyncClient.h"
+
 #include <chrono>
 #include <cstdlib>
 #include <string>
@@ -171,4 +173,31 @@ DROGON_TEST(Search_NoResultsReturnsEmpty)
             CHECK((*json)["count"].asUInt() == 0u);
             CHECK((*json)["posts"].size() == 0u);
         });
+}
+
+// Both directions: most readers type without diacritics, and some write that
+// way too.
+DROGON_TEST(Search_IgnoresDiacriticsAndShowsReadableSnippets)
+{
+    test_support::SyncClient author, reader;
+    REQUIRE(author.signUp("se_" + test_support::unique()));
+    const std::string mark = "zq" + test_support::unique();
+    const int with = author.publish("Știința învățării " + mark,
+                                    "## Titlu\n\nDespre **rețele** & <b>neuroni</b> " + mark);
+    const int without = author.publish("Stiinta invatarii " + mark, "Fara semne " + mark);
+    REQUIRE(with > 0);
+    REQUIRE(without > 0);
+
+    for (const auto* q : {"stiinta ", "știința ", "ştiinţa "}) {
+        const auto r = reader.get("/posts/search?q=" + (q + mark));
+        REQUIRE(r->getStatusCode() == k200OK);
+        CHECK((*r->getJsonObject())["count"].asInt() == 2);
+    }
+    const auto hits = (*reader.get("/posts/search?q=retele " + mark)->getJsonObject())["posts"];
+    REQUIRE(hits.size() == 1u);
+    const auto snippet = hits[0]["snippet"].asString();
+    CHECK(snippet.find("<mark>rețele</mark>") != std::string::npos);
+    CHECK(snippet.find("##") == std::string::npos);
+    CHECK(snippet.find("**") == std::string::npos);
+    CHECK(snippet.find("<b>") == std::string::npos);
 }
