@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
-import { postsApi, type Post } from '@/api/posts'
+import { useI18n } from 'vue-i18n'
+import { postsApi, type PollInput, type Post, type PostPayload } from '@/api/posts'
+import AppIcon from '@/components/AppIcon.vue'
+import VersionHistory from '@/components/VersionHistory.vue'
 import { useToastStore } from '@/stores/toast'
 import { useAuthStore } from '@/stores/auth'
 import { sanitizePostHtml } from '@/lib/sanitize'
@@ -14,11 +17,14 @@ const isEdit = computed(() => typeof props.editId === 'number' && props.editId >
 const router = useRouter()
 const toasts = useToastStore()
 const auth   = useAuthStore()
+const { t } = useI18n()
 
 const title      = ref('')
 const content    = ref('')
 const tagsInput  = ref('')
 const scheduleAt = ref('')   // datetime-local value, converted to UTC ISO on submit
+const seriesName = ref('')
+const mySeries   = ref<string[]>([])
 const loading     = ref(false)
 const savingDraft = ref(false)
 const error       = ref('')
@@ -33,7 +39,7 @@ const MAX_TAGS = 8
 const MAX_TITLE = 200
 
 function tagList(): string[] {
-  return tagsInput.value.split(',').map(t => t.trim()).filter(Boolean)
+  return tagsInput.value.split(',').map(tag => tag.trim()).filter(Boolean)
 }
 const parsedTags = computed(() => tagList())
 
@@ -42,8 +48,27 @@ const wordCount = computed(() => content.value.trim() ? content.value.trim().spl
 const charCount = computed(() => content.value.length)
 const estMinutes = computed(() => Math.max(1, Math.round(wordCount.value / 220)))
 
+// --- Poll -------------------------------------------------------------------
+interface PollForm { question: string; options: string[]; closesAt: string }
+const poll = ref<PollForm | null>(null)
+const MIN_OPTIONS = 2
+const MAX_OPTIONS = 8
+// Once somebody has voted, the server refuses to reword the poll.
+const pollLocked = computed(() => (original.value?.poll?.total ?? 0) > 0)
+
+function pollInput(): PollInput | null {
+  if (!poll.value) return null
+  const closes = poll.value.closesAt ? new Date(poll.value.closesAt) : null
+  return {
+    question: poll.value.question.trim(),
+    options: poll.value.options.map(o => o.trim()).filter(Boolean),
+    closes_at: closes && !Number.isNaN(closes.getTime()) ? closes.toISOString() : null,
+  }
+}
+
 // --- Dirty tracking + local autosave ---------------------------------------
-const snapshot = () => JSON.stringify([title.value, content.value, tagsInput.value, scheduleAt.value])
+const snapshot = () => JSON.stringify([
+  title.value, content.value, tagsInput.value, scheduleAt.value, seriesName.value, poll.value])
 const baseline = ref(snapshot())
 const dirty    = computed(() => snapshot() !== baseline.value)
 let   leavingAfterSave = false
@@ -95,7 +120,7 @@ function restoreRecovered() {
   content.value   = recoverable.value.content
   tagsInput.value = recoverable.value.tags
   recoverable.value = null
-  toasts.push('Unsaved changes restored', 'ok')
+  toasts.push(t('editor.restored'), 'ok')
 }
 function discardRecovered() {
   recoverable.value = null
@@ -110,7 +135,7 @@ function onBeforeUnload(e: BeforeUnloadEvent) {
 }
 onBeforeRouteLeave(() => {
   if (dirty.value && !leavingAfterSave) {
-    return window.confirm('You have unsaved changes. Leave anyway? (A local copy is kept for recovery.)')
+    return window.confirm(t('editor.leave'))
   }
 })
 
@@ -122,20 +147,26 @@ async function loadForEdit() {
   try {
     const p = await postsApi.get(props.editId!)
     if (auth.user && p.author && p.author.id !== auth.user.id) {
-      loadError.value = 'You can only edit your own posts.'
+      loadError.value = t('editor.edit_only_own')
       return
     }
     original.value  = p
     title.value     = p.title
-    content.value   = p.content
-    tagsInput.value = (p.tags ?? []).map(t => t.label).join(', ')
+    content.value   = p.content ?? ''
+    tagsInput.value = (p.tags ?? []).map(tag => tag.label).join(', ')
+    seriesName.value = p.series?.title ?? ''
+    poll.value = p.poll ? {
+      question: p.poll.question,
+      options: p.poll.options.map(o => o.label),
+      closesAt: toDatetimeLocalValue(p.poll.closes_at),
+    } : null
     scheduleAt.value = p.is_draft && p.scheduled_at ? toDatetimeLocalValue(p.scheduled_at) : ''
     baseline.value  = snapshot()
     offerRecovery()
   } catch (e: any) {
     loadError.value = e?.response?.status === 404
-      ? 'This post does not exist or you cannot edit it.'
-      : (e?.response?.data?.error ?? 'Could not load the post')
+      ? t('editor.missing')
+      : (e?.response?.data?.error ?? t('editor.load_failed'))
   } finally {
     loadingPost.value = false
   }
@@ -165,7 +196,7 @@ function insertAtCaret(snippet: string) {
   setSelection(pos, pos)
 }
 
-function wrapSelection(before: string, after = before, placeholder = 'text') {
+function wrapSelection(before: string, after = before, placeholder: string) {
   const el = contentEl.value
   const start = el?.selectionStart ?? content.value.length
   const end   = el?.selectionEnd ?? content.value.length
@@ -194,27 +225,35 @@ function insertBlock(block: string) {
   insertAtCaret((needsLead ? '\n\n' : '') + block + '\n')
 }
 
+const bold   = () => wrapSelection('**', '**', t('editor.ph_bold'))
+const italic = () => wrapSelection('_', '_', t('editor.ph_italic'))
+function insertTable() {
+  const column = t('editor.ph_column'), cell = t('editor.ph_cell')
+  insertBlock(`| ${column} | ${column} |\n| ------ | ------ |\n| ${cell} | ${cell} |`)
+}
+
+// `id` doubles as the translation key of the label.
 const tools = [
-  { id: 'bold',   label: 'Bold (Ctrl+B)',     icon: 'B',   run: () => wrapSelection('**', '**', 'bold text') },
-  { id: 'italic', label: 'Italic (Ctrl+I)',   icon: 'I',   run: () => wrapSelection('_', '_', 'italic text') },
-  { id: 'strike', label: 'Strikethrough',     icon: 'S',   run: () => wrapSelection('~~', '~~', 'struck') },
-  { id: 'h2',     label: 'Heading',           icon: 'H',   run: () => prefixLines('## ') },
-  { id: 'quote',  label: 'Quote',             icon: '❝',   run: () => prefixLines('> ') },
-  { id: 'code',   label: 'Inline code',       icon: '</>', run: () => wrapSelection('`', '`', 'code') },
-  { id: 'fence',  label: 'Code block',        icon: '{ }', run: () => wrapSelection('\n```\n', '\n```\n', 'code here') },
-  { id: 'link',   label: 'Link (Ctrl+K)',     icon: '🔗',  run: () => insertLink() },
-  { id: 'ul',     label: 'Bulleted list',     icon: '•',   run: () => prefixLines('- ') },
-  { id: 'ol',     label: 'Numbered list',     icon: '1.',  run: () => prefixLines(i => `${i + 1}. `) },
-  { id: 'task',   label: 'Task list',         icon: '☑',   run: () => prefixLines('- [ ] ') },
-  { id: 'table',  label: 'Table',             icon: '▦',   run: () => insertBlock('| Column | Column |\n| ------ | ------ |\n| Cell   | Cell   |') },
-  { id: 'hr',     label: 'Divider',           icon: '―',   run: () => insertBlock('---') },
+  { id: 'bold',   icon: 'B',   run: bold },
+  { id: 'italic', icon: 'I',   run: italic },
+  { id: 'strike', icon: 'S',   run: () => wrapSelection('~~', '~~', t('editor.ph_strike')) },
+  { id: 'h2',     icon: 'H',   run: () => prefixLines('## ') },
+  { id: 'quote',  icon: '❝',   run: () => prefixLines('> ') },
+  { id: 'code',   icon: '</>', run: () => wrapSelection('`', '`', t('editor.ph_code')) },
+  { id: 'fence',  icon: '{ }', run: () => wrapSelection('\n```\n', '\n```\n', t('editor.ph_fence')) },
+  { id: 'link',   icon: '',    run: () => insertLink() },
+  { id: 'ul',     icon: '•',   run: () => prefixLines('- ') },
+  { id: 'ol',     icon: '1.',  run: () => prefixLines(i => `${i + 1}. `) },
+  { id: 'task',   icon: '☑',   run: () => prefixLines('- [ ] ') },
+  { id: 'table',  icon: '▦',   run: insertTable },
+  { id: 'hr',     icon: '―',   run: () => insertBlock('---') },
 ] as const
 
 function insertLink() {
   const el = contentEl.value
   const start = el?.selectionStart ?? content.value.length
   const end   = el?.selectionEnd ?? content.value.length
-  const text = content.value.slice(start, end) || 'link text'
+  const text = content.value.slice(start, end) || t('editor.ph_link')
   const snippet = `[${text}](https://)`
   content.value = content.value.slice(0, start) + snippet + content.value.slice(end)
   const urlStart = start + text.length + 3
@@ -225,8 +264,8 @@ function onEditorKeydown(e: KeyboardEvent) {
   const mod = e.ctrlKey || e.metaKey
   if (mod && !e.shiftKey && !e.altKey) {
     const k = e.key.toLowerCase()
-    if (k === 'b') { e.preventDefault(); wrapSelection('**', '**', 'bold text'); return }
-    if (k === 'i') { e.preventDefault(); wrapSelection('_', '_', 'italic text'); return }
+    if (k === 'b') { e.preventDefault(); bold(); return }
+    if (k === 'i') { e.preventDefault(); italic(); return }
     if (k === 'k') { e.preventDefault(); insertLink(); return }
     if (k === 's') { e.preventDefault(); if (canSave.value) save(isDraftPost.value); return }
     if (k === 'enter') { e.preventDefault(); if (canSave.value) submit(); return }
@@ -245,13 +284,13 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 async function uploadFiles(files: File[]) {
   const images = files.filter(f => ALLOWED_IMAGES.includes(f.type))
   if (!images.length) {
-    if (files.length) error.value = 'Only JPEG, PNG and WebP images can be inserted.'
+    if (files.length) error.value = t('editor.image_types')
     return
   }
   error.value = ''
   for (const file of images) {
     if (file.size > MAX_IMAGE_BYTES) {
-      toasts.push(`${file.name} is larger than 8 MB`, 'error')
+      toasts.push(t('editor.image_large', { name: file.name }), 'error')
       continue
     }
     uploadingImage.value++
@@ -260,12 +299,12 @@ async function uploadFiles(files: File[]) {
       const alt = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[[\]()\n\r]/g, '').slice(0, 80)
       insertAtCaret(`\n![${alt}](${url})\n`)
     } catch (e: any) {
-      error.value = e?.response?.data?.error ?? 'Image upload failed'
+      error.value = e?.response?.data?.error ?? t('editor.image_failed')
     } finally {
       uploadingImage.value--
     }
   }
-  if (!error.value) toasts.push(images.length > 1 ? 'Images uploaded' : 'Image uploaded', 'ok')
+  if (!error.value) toasts.push(t('editor.image_done', images.length), 'ok')
 }
 
 async function onImagePicked(ev: Event) {
@@ -344,8 +383,8 @@ async function runPreview() {
   } catch (e: any) {
     if (ac.signal.aborted || e?.code === 'ERR_CANCELED') return
     previewError.value = e?.response?.status === 429
-      ? 'Preview paused — too many renders in a row. Keep writing; it will catch up.'
-      : (e?.response?.data?.error ?? 'Could not render the preview')
+      ? t('editor.preview_paused')
+      : (e?.response?.data?.error ?? t('editor.preview_failed'))
   } finally {
     if (inflight === ac) {
       inflight = null
@@ -362,6 +401,7 @@ onMounted(async () => {
   onMediaChange(media)
   media.addEventListener('change', onMediaChange)
   window.addEventListener('beforeunload', onBeforeUnload)
+  postsApi.mySeries().then(list => { mySeries.value = list.map(s => s.title) }).catch(() => {})
   if (isEdit.value) await loadForEdit()
   else offerRecovery()
 })
@@ -381,17 +421,23 @@ const canSave = computed(() =>
 
 function validate(): boolean {
   if (!title.value.trim() || !content.value.trim()) {
-    error.value = 'A post needs a title and a body.'
+    error.value = t('editor.need_text')
     return false
   }
   if (parsedTags.value.length > MAX_TAGS) {
-    error.value = `Use at most ${MAX_TAGS} tags.`
+    error.value = t('editor.too_many_tags', { max: MAX_TAGS })
+    return false
+  }
+  const asked = pollInput()
+  if (asked && (!asked.question || new Set(asked.options).size < MIN_OPTIONS ||
+                new Set(asked.options).size !== asked.options.length)) {
+    error.value = t('poll.incomplete')
     return false
   }
   if (scheduleAt.value && isDraftPost.value) {
     const when = new Date(scheduleAt.value)
     if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
-      error.value = 'The scheduled time must be in the future.'
+      error.value = t('editor.future')
       return false
     }
   }
@@ -416,20 +462,22 @@ async function save(asDraft: boolean) {
   const scheduleIso = scheduleAt.value ? new Date(scheduleAt.value).toISOString() : null
   try {
     if (!isEdit.value) {
-      const payload: { title: string; content: string; tags: string[]; draft: boolean; publish_at?: string } = {
-        title: title.value, content: content.value, tags: tagList(), draft: asDraft,
+      const payload: PostPayload & { title: string; content: string } = {
+        title: title.value, content: content.value, tags: tagList(), draft: asDraft, series: seriesName.value.trim(),
       }
+      if (poll.value) payload.poll = pollInput()
       if (scheduled && scheduleIso) payload.publish_at = scheduleIso
       const res = await postsApi.create(payload)
-      toasts.push(scheduled ? 'Post scheduled' : asDraft ? 'Draft saved' : 'Post published', 'ok')
+      toasts.push(t(scheduled ? 'editor.done_scheduled' : asDraft ? 'editor.done_draft' : 'editor.done_published'), 'ok')
       finishAndGo(scheduled || asDraft ? { name: 'drafts' } : { name: 'post', params: { id: res.post.id } })
       return
     }
 
     const id = props.editId!
-    const payload: {
-      title: string; content: string; tags: string[]; draft?: boolean; publish_at?: string | null
-    } = { title: title.value, content: content.value, tags: tagList() }
+    const payload: PostPayload = {
+      title: title.value, content: content.value, tags: tagList(), series: seriesName.value.trim(),
+    }
+    if (poll.value || original.value?.poll) payload.poll = pollInput()
 
     if (isDraftPost.value) {
       if (asDraft) {
@@ -448,14 +496,14 @@ async function save(asDraft: boolean) {
     const res = await postsApi.update(id, payload)
     const nowDraft = res?.post?.is_draft ?? (asDraft || scheduled)
     toasts.push(
-      scheduled ? 'Post scheduled'
-      : !isDraftPost.value && asDraft ? 'Moved to drafts'
-      : isDraftPost.value && !asDraft ? 'Post published'
-      : 'Changes saved', 'ok')
+      t(scheduled ? 'editor.done_scheduled'
+        : !isDraftPost.value && asDraft ? 'editor.done_moved'
+        : isDraftPost.value && !asDraft ? 'editor.done_published'
+        : 'editor.done_saved'), 'ok')
     finishAndGo(nowDraft ? { name: 'drafts' } : { name: 'post', params: { id } })
   } catch (e: any) {
     error.value = e?.response?.data?.error
-      ?? (scheduled ? 'Failed to schedule' : asDraft ? 'Failed to save' : 'Failed to publish')
+      ?? t(scheduled ? 'editor.fail_schedule' : asDraft ? 'editor.fail_save' : 'editor.fail_publish')
   } finally {
     loading.value = false
     savingDraft.value = false
@@ -464,18 +512,26 @@ async function save(asDraft: boolean) {
 
 function submit() { save(false) }
 
+function restoreVersion(version: { title: string; content: string }) {
+  title.value = version.title
+  content.value = version.content
+  mode.value = 'write'
+  toasts.push(t('versions.restored'), 'ok')
+  document.getElementById('post-title')?.scrollIntoView({ block: 'center' })
+}
+
 const primaryLabel = computed(() => {
   if (loading.value) {
-    if (isEdit.value && !isDraftPost.value) return 'Saving…'
-    return scheduleAt.value ? 'Scheduling…' : 'Publishing…'
+    if (isEdit.value && !isDraftPost.value) return t('common.saving')
+    return t(scheduleAt.value ? 'editor.scheduling' : 'post.publishing')
   }
-  if (isEdit.value && !isDraftPost.value) return 'Save changes'
-  return scheduleAt.value ? 'Schedule' : 'Publish'
+  if (isEdit.value && !isDraftPost.value) return t('editor.save_changes')
+  return t(scheduleAt.value ? 'editor.schedule_action' : 'post.publish')
 })
 const secondaryLabel = computed(() => {
-  if (savingDraft.value) return 'Saving…'
-  if (isEdit.value && !isDraftPost.value) return 'Move to drafts'
-  return isEdit.value ? 'Save draft' : 'Save as draft'
+  if (savingDraft.value) return t('common.saving')
+  if (isEdit.value && !isDraftPost.value) return t('editor.move_drafts')
+  return t(isEdit.value ? 'editor.save_draft' : 'editor.save_as_draft')
 })
 const cancelTarget = computed(() =>
   isEdit.value
@@ -484,7 +540,7 @@ const cancelTarget = computed(() =>
 </script>
 
 <template>
-  <h1 class="page-title">{{ isEdit ? (isDraftPost ? 'Edit draft' : 'Edit post') : 'New post' }}</h1>
+  <h1 class="page-title">{{ $t(isEdit ? (isDraftPost ? 'pages.edit_draft' : 'pages.edit_post') : 'nav.new_post') }}</h1>
 
   <div v-if="loadingPost" class="card" aria-busy="true">
     <div class="skeleton line" style="height: 2.4em;"></div>
@@ -492,51 +548,51 @@ const cancelTarget = computed(() =>
   </div>
 
   <div v-else-if="loadError" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">🔒</span>
     <p class="error">{{ loadError }}</p>
-    <router-link to="/drafts" class="btn ghost">Go to drafts</router-link>
+    <router-link to="/drafts" class="btn ghost">{{ $t('editor.to_drafts') }}</router-link>
   </div>
 
   <form v-else @submit.prevent="submit" class="card editor-card">
     <div v-if="recoverable" class="recover-banner" role="status">
       <span>
-        <strong>Unsaved changes found</strong>
-        <span class="muted"> from {{ new Date(recoverable.savedAt).toLocaleString() }}</span>
+        <strong>{{ $t('editor.recover_title') }}</strong>
+        <span class="muted">{{ ' ' + $t('editor.recover_from', { when: formatDateTime(new Date(recoverable.savedAt).toISOString()) }) }}</span>
       </span>
       <span class="row tight">
-        <button type="button" class="sm" @click="restoreRecovered">Restore</button>
-        <button type="button" class="sm ghost" @click="discardRecovered">Discard</button>
+        <button type="button" class="sm" @click="restoreRecovered">{{ $t('editor.restore') }}</button>
+        <button type="button" class="sm ghost" @click="discardRecovered">{{ $t('editor.discard') }}</button>
       </span>
     </div>
 
     <p v-if="isEdit && original?.is_draft && original?.scheduled_at" class="muted schedule-note">
-      ⏰ Currently scheduled for {{ formatDateTime(original.scheduled_at) }}
+      <AppIcon name="clock" /> {{ $t('editor.scheduled_for', { when: formatDateTime(original.scheduled_at) }) }}
     </p>
 
-    <label for="post-title">Title</label>
+    <label for="post-title">{{ $t('editor.title') }}</label>
     <input id="post-title" v-model="title" required :maxlength="MAX_TITLE" autocomplete="off" />
     <p class="muted counter" aria-live="off">{{ title.length }} / {{ MAX_TITLE }}</p>
 
-    <div v-if="!isWide" class="tabs editor-tabs" role="tablist" aria-label="Editor view">
+    <div v-if="!isWide" class="tabs editor-tabs" role="tablist" :aria-label="$t('editor.view')">
       <button type="button" role="tab" :aria-selected="mode === 'write'"
-              :class="{ active: mode === 'write' }" @click="mode = 'write'">Write</button>
+              :class="{ active: mode === 'write' }" @click="mode = 'write'">{{ $t('editor.write') }}</button>
       <button type="button" role="tab" :aria-selected="mode === 'preview'"
-              :class="{ active: mode === 'preview' }" @click="mode = 'preview'">Preview</button>
+              :class="{ active: mode === 'preview' }" @click="mode = 'preview'">{{ $t('editor.preview') }}</button>
     </div>
 
     <div class="editor-panes" :class="{ split: isWide }">
       <div v-show="isWide || mode === 'write'" class="pane">
-        <label for="post-content">Content</label>
+        <label for="post-content">{{ $t('editor.content') }}</label>
 
-        <div class="md-toolbar" role="toolbar" aria-label="Formatting">
-          <button v-for="t in tools" :key="t.id" type="button" class="md-tool" :class="`md-${t.id}`"
-                  :title="t.label" :aria-label="t.label" @mousedown.prevent @click="t.run()">
-            <span aria-hidden="true">{{ t.icon }}</span>
+        <div class="md-toolbar" role="toolbar" :aria-label="$t('editor.formatting')">
+          <button v-for="tool in tools" :key="tool.id" type="button" class="md-tool" :class="`md-${tool.id}`"
+                  :title="$t(`editor.${tool.id}`)" :aria-label="$t(`editor.${tool.id}`)" @mousedown.prevent @click="tool.run()">
+            <AppIcon v-if="tool.id === 'link'" name="link" />
+            <span v-else aria-hidden="true">{{ tool.icon }}</span>
           </button>
           <span class="md-sep" aria-hidden="true"></span>
-          <button type="button" class="md-tool" title="Insert image" aria-label="Insert image"
+          <button type="button" class="md-tool" :title="$t('editor.insert_image')" :aria-label="$t('editor.insert_image')"
                   :disabled="uploadingImage > 0" @click="imageInput?.click()">
-            <span aria-hidden="true">🖼</span>
+            <AppIcon name="image" />
           </button>
         </div>
 
@@ -545,17 +601,17 @@ const cancelTarget = computed(() =>
           <textarea id="post-content" ref="contentEl" v-model="content" rows="18"
                     spellcheck="true" aria-describedby="post-content-hint"
                     @keydown="onEditorKeydown" @paste="onPaste"></textarea>
-          <div v-if="dragOver" class="dropzone-hint" aria-hidden="true">Drop images to upload</div>
+          <div v-if="dragOver" class="dropzone-hint" aria-hidden="true">{{ $t('editor.drop') }}</div>
         </div>
 
         <div class="editor-foot">
           <p id="post-content-hint" class="muted">
-            Markdown supported. Paste or drop images. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to
-            {{ isEdit && !isDraftPost ? 'save' : 'publish' }}.
+            {{ $t('editor.hint') }} <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
+            {{ $t(isEdit && !isDraftPost ? 'editor.hint_save' : 'editor.hint_publish') }}
           </p>
           <p class="muted stats" aria-live="polite">
-            <span v-if="uploadingImage">Uploading {{ uploadingImage }}… · </span>
-            {{ wordCount }} words · {{ charCount }} chars · ~{{ estMinutes }} min
+            <span v-if="uploadingImage">{{ $t('editor.uploading', { n: uploadingImage }) }} · </span>
+            {{ $t('editor.stats', { words: wordCount, chars: charCount, minutes: estMinutes }) }}
           </p>
         </div>
         <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" multiple
@@ -564,33 +620,62 @@ const cancelTarget = computed(() =>
 
       <div v-show="isWide || mode === 'preview'" class="pane preview-pane">
         <div class="preview-head">
-          <span class="preview-label">Preview</span>
-          <span v-if="previewMinutes" class="muted">{{ previewMinutes }} min read</span>
+          <span class="preview-label">{{ $t('editor.preview') }}</span>
+          <span v-if="previewMinutes" class="muted">{{ $t('post.min_read', { n: previewMinutes }) }}</span>
           <span class="spacer"></span>
-          <span v-if="previewBusy" class="muted preview-busy">rendering…</span>
+          <span v-if="previewBusy" class="muted preview-busy">{{ $t('editor.rendering') }}</span>
         </div>
         <p v-if="previewError" class="muted preview-note" role="status">{{ previewError }}</p>
         <div v-if="previewHtml" ref="previewEl" class="post-body preview-body" v-html="previewHtml"></div>
-        <p v-else class="muted preview-empty">Nothing to preview yet — start writing.</p>
+        <p v-else class="muted preview-empty">{{ $t('editor.preview_empty') }}</p>
       </div>
     </div>
 
-    <label for="post-tags">Tags</label>
+    <label for="post-tags">{{ $t('editor.tags') }}</label>
     <input id="post-tags" v-model="tagsInput" maxlength="200"
-           placeholder="rust, databases, performance" aria-describedby="post-tags-hint" />
+           :placeholder="$t('editor.tags_placeholder')" aria-describedby="post-tags-hint" />
     <p id="post-tags-hint" class="muted" :class="{ error: parsedTags.length > MAX_TAGS }" style="margin-top: var(--sp-2);">
-      Comma-separated, up to {{ MAX_TAGS }}. “C++” and “c++” are the same tag.
+      {{ $t('editor.tags_hint', { max: MAX_TAGS }) }}
     </p>
-    <ul v-if="parsedTags.length" class="tag-preview" aria-label="Tags preview">
-      <li v-for="(t, i) in parsedTags" :key="i" class="tag-chip" :class="{ over: i >= MAX_TAGS }">#{{ t }}</li>
+    <ul v-if="parsedTags.length" class="tag-preview" :aria-label="$t('editor.tags_preview')">
+      <li v-for="(tag, i) in parsedTags" :key="i" class="tag-chip" :class="{ over: i >= MAX_TAGS }">#{{ tag }}</li>
     </ul>
 
+    <label for="post-series" class="spaced">{{ $t('series.field') }}</label>
+    <input id="post-series" v-model="seriesName" list="my-series" maxlength="80" autocomplete="off"
+           aria-describedby="post-series-hint" />
+    <datalist id="my-series"><option v-for="name in mySeries" :key="name" :value="name"></option></datalist>
+    <p id="post-series-hint" class="muted" style="margin-top: var(--sp-2);">{{ $t('series.hint') }}</p>
+
+    <button v-if="!poll" type="button" class="ghost add-poll" @click="poll = { question: '', options: ['', ''], closesAt: '' }">
+      <AppIcon name="poll" /> {{ $t('poll.add') }}
+    </button>
+    <fieldset v-else class="poll-editor">
+      <legend>{{ $t('poll.label') }}</legend>
+      <p v-if="pollLocked" class="muted">{{ $t('poll.locked') }}</p>
+      <label for="poll-question">{{ $t('poll.question') }}</label>
+      <input id="poll-question" v-model="poll.question" maxlength="200" autocomplete="off" :disabled="pollLocked" />
+      <div v-for="(_, i) in poll.options" :key="i" class="poll-row">
+        <input v-model="poll.options[i]" maxlength="100" autocomplete="off" :disabled="pollLocked"
+               :aria-label="$t('poll.option', { n: i + 1 })" :placeholder="$t('poll.option', { n: i + 1 })" />
+        <button v-if="!pollLocked && poll.options.length > MIN_OPTIONS" type="button" class="quiet"
+                :aria-label="`${$t('common.remove')}: ${$t('poll.option', { n: i + 1 })}`" @click="poll.options.splice(i, 1)"><AppIcon name="close" /></button>
+      </div>
+      <button v-if="!pollLocked && poll.options.length < MAX_OPTIONS" type="button" class="ghost sm" @click="poll.options.push('')">{{ $t('poll.add_option') }}</button>
+      <label for="poll-closes">{{ $t('poll.closes_at') }}</label>
+      <div class="row tight">
+        <input id="poll-closes" v-model="poll.closesAt" type="datetime-local" />
+        <span class="spacer"></span>
+        <button type="button" class="quiet danger-text" @click="poll = null">{{ $t('poll.remove') }}</button>
+      </div>
+    </fieldset>
+
     <template v-if="isDraftPost">
-      <label for="post-schedule" style="margin-top: var(--sp-5);">Schedule for later (optional)</label>
+      <label for="post-schedule" class="spaced">{{ $t('editor.schedule') }}</label>
       <div class="row tight">
         <input id="post-schedule" type="datetime-local" v-model="scheduleAt" :min="minSchedule"
                :disabled="loading || savingDraft" />
-        <button v-if="scheduleAt" type="button" class="btn quiet" @click="scheduleAt = ''">Clear</button>
+        <button v-if="scheduleAt" type="button" class="btn quiet" @click="scheduleAt = ''">{{ $t('common.clear') }}</button>
       </div>
     </template>
 
@@ -599,13 +684,22 @@ const cancelTarget = computed(() =>
     <div class="row tight editor-actions">
       <button :disabled="!canSave">{{ primaryLabel }}</button>
       <button type="button" class="ghost" :disabled="!canSave" @click="save(true)">{{ secondaryLabel }}</button>
-      <router-link :to="cancelTarget" class="btn quiet">Cancel</router-link>
-      <span v-if="dirty" class="muted unsaved" aria-live="polite">● Unsaved</span>
+      <router-link :to="cancelTarget" class="btn quiet">{{ $t('common.cancel') }}</router-link>
+      <span v-if="dirty" class="muted unsaved" aria-live="polite">● {{ $t('editor.unsaved') }}</span>
     </div>
+
+    <VersionHistory v-if="isEdit" :post-id="editId!" @restore="restoreVersion" />
   </form>
 </template>
 
 <style scoped>
+.spaced { margin-top: var(--sp-5); }
+.add-poll { display: inline-flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-5); }
+.poll-editor { min-width: 0; margin: var(--sp-5) 0 0; padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius); }
+.poll-editor legend { padding-inline: var(--sp-2); font-weight: 600; }
+.poll-row { display: flex; gap: var(--sp-2); margin-block: var(--sp-2); }
+.poll-row input { flex: 1; min-width: 0; }
+.danger-text { color: var(--danger); }
 .editor-tabs { margin: var(--sp-4) 0 var(--sp-3); }
 .counter { margin: var(--sp-1) 0 0; font-size: 0.75rem; text-align: right; }
 

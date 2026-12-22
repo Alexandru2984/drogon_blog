@@ -14,6 +14,10 @@ import { useToastStore } from '@/stores/toast'
 import { sanitizePostHtml } from '@/lib/sanitize'
 import TagList from '@/components/TagList.vue'
 import PostMeta from '@/components/PostMeta.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import PollCard from '@/components/PollCard.vue'
+import SeriesNav from '@/components/SeriesNav.vue'
+import { useReadingHistory } from '@/composables/useReadingHistory'
 import CommentThread from '@/components/CommentThread.vue'
 import TableOfContents from '@/components/TableOfContents.vue'
 import RelatedPosts from '@/components/RelatedPosts.vue'
@@ -58,7 +62,7 @@ const isOwner = computed(() => auth.isAuthed && post.value?.author?.id === auth.
 const bodyHtml = computed(() =>
   post.value?.content_html ? sanitizePostHtml(post.value.content_html) : '')
 
-function descriptionFrom(content: string): string {
+function descriptionFrom(content = ''): string {
   return content
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[`#>*_~()[\]!-]/g, ' ')
@@ -71,7 +75,7 @@ watch(post, (value) => {
   if (!value) return
   setPageMeta({
     title: value.title,
-    description: descriptionFrom(value.content),
+    description: value.excerpt || descriptionFrom(value.content),
   })
 })
 
@@ -110,18 +114,18 @@ function addCopyButtons(root: HTMLElement | null) {
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = 'code-copy'
-    btn.textContent = 'Copy'
-    btn.setAttribute('aria-label', 'Copy code to clipboard')
+    btn.textContent = t('post.copy')
+    btn.setAttribute('aria-label', t('post.copy_label'))
     btn.addEventListener('click', async () => {
       const code = pre.querySelector('code')?.textContent ?? pre.textContent ?? ''
       try {
         await navigator.clipboard.writeText(code.replace(/\n$/, ''))
-        btn.textContent = 'Copied ✓'
+        btn.textContent = t('post.copied')
         btn.classList.add('done')
       } catch {
-        btn.textContent = 'Press Ctrl+C'
+        btn.textContent = t('post.copy_failed')
       }
-      setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('done') }, 1800)
+      setTimeout(() => { btn.textContent = t('post.copy'); btn.classList.remove('done') }, 1800)
     })
     pre.appendChild(btn)
   }
@@ -142,6 +146,30 @@ function updateProgress() {
     progress.value = Math.round((done / total) * 100)
   })
 }
+
+// --- Continue reading ----------------------------------------------------
+const history = useReadingHistory()
+const resumeAt = ref(0)
+watch(post, (value) => {
+  const at = value ? history.percentOf(value.id) : 0
+  resumeAt.value = at >= 5 && at < 92 ? at : 0
+})
+// Furthest point reached, written in steps: scrolling back up to check
+// something does not lose the place, and storage is not hit on every frame.
+watch(progress, (percent) => {
+  if (!post.value || post.value.is_draft || post.value.id !== props.id || percent < 5) return
+  if (percent < 100 && percent - history.percentOf(props.id) < 3) return
+  if (percent > history.percentOf(props.id)) history.record(props.id, post.value.title, percent)
+})
+function resume() {
+  const el = bodyEl.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const total = rect.height - window.innerHeight * 0.6
+  window.scrollTo({ top: window.scrollY + rect.top - window.innerHeight * 0.2 + total * (resumeAt.value / 100) })
+  resumeAt.value = 0
+}
+
 onMounted(() => {
   window.addEventListener('scroll', updateProgress, { passive: true })
   window.addEventListener('resize', updateProgress, { passive: true })
@@ -167,14 +195,15 @@ async function sharePost() {
   }
   try {
     await navigator.clipboard.writeText(shareUrl.value)
-    toasts.push('Link copied to clipboard', 'ok')
+    toasts.push(t('post.link_copied'), 'ok')
   } catch {
     toasts.push(shareUrl.value, 'ok')
   }
 }
 
+const shownDate = computed(() => post.value?.published_at ?? post.value?.created_at ?? '')
 const wasEdited = computed(() => {
-  const c = parseApiDate(post.value?.created_at)
+  const c = parseApiDate(shownDate.value)
   const u = parseApiDate(post.value?.updated_at)
   return !!c && !!u && u.getTime() - c.getTime() > 60_000
 })
@@ -203,7 +232,7 @@ async function load() {
     commentsError.value = c === null
   } catch (e: any) {
     if (disposed || sequence !== loadSequence) return
-    error.value = e?.response?.data?.error ?? 'Post not found'
+    error.value = e?.response?.data?.error ?? t('post.not_found')
   } finally {
     if (!disposed && sequence === loadSequence) {
       loading.value = false
@@ -260,8 +289,15 @@ function isoDate(s: string) { return toIsoDate(s) }
 // was not just noisy: neither knew the current state, so pressing Like
 // twice incremented the counter locally while the server — which stores one
 // like per (user, post) — had already ignored the second call.
+// The buttons are shown to everyone; a visitor is taken to log in and back.
+function signedIn() {
+  if (auth.isAuthed) return true
+  router.push({ name: 'login', query: { next: `/posts/${props.id}` } })
+  return false
+}
+
 async function toggleLike() {
-  if (!auth.isAuthed || likeBusy.value) return
+  if (likeBusy.value || !signedIn()) return
   const wasLiked = liked.value
   likeBusy.value = true
   // Optimistic: the round-trip is short but the button must not feel dead.
@@ -273,7 +309,7 @@ async function toggleLike() {
   } catch (e: any) {
     liked.value = wasLiked
     likes.value = Math.max(0, likes.value + (wasLiked ? 1 : -1))
-    toasts.push(e?.response?.data?.error ?? 'Could not update like', 'error')
+    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
   } finally {
     likeBusy.value = false
   }
@@ -294,7 +330,7 @@ async function submitComment() {
 }
 
 async function toggleBookmark() {
-  if (!auth.isAuthed || bookmarkBusy.value) return
+  if (bookmarkBusy.value || !signedIn()) return
   const was = bookmarked.value
   bookmarkBusy.value = true
   bookmarked.value = !was
@@ -303,7 +339,7 @@ async function toggleBookmark() {
     else     await socialApi.addBookmark(props.id)
   } catch (e: any) {
     bookmarked.value = was
-    toasts.push(e?.response?.data?.error ?? 'Could not update bookmark', 'error')
+    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
   } finally {
     bookmarkBusy.value = false
   }
@@ -378,22 +414,22 @@ async function publishDraft() {
     // Re-read rather than patching locally: publishing stamps published_at
     // server-side and that is the value the view should show.
     await load()
-    toasts.push('Published', 'ok')
+    toasts.push(t('post.published'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not publish', 'error')
+    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
   } finally {
     publishing.value = false
   }
 }
 
 async function deletePost() {
-  if (!confirm('Delete this post?')) return
+  if (!confirm(t('post.confirm_delete'))) return
   try {
     await postsApi.remove(props.id)
-    toasts.push('Post deleted', 'ok')
+    toasts.push(t('post.deleted'), 'ok')
     router.push('/')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not delete', 'error')
+    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
   }
 }
 </script>
@@ -419,12 +455,11 @@ async function deletePost() {
     <div class="skeleton line"></div>
     <div class="skeleton line medium"></div>
   </article>
-  <p v-if="loading" class="visually-hidden" role="status">Loading post…</p>
+  <p v-if="loading" class="visually-hidden" role="status">{{ $t('post.loading') }}</p>
 
   <div v-else-if="error" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">🔍</span>
     <p class="error">{{ error }}</p>
-    <router-link to="/" class="btn ghost">Back to the feed</router-link>
+    <router-link to="/" class="btn ghost">{{ $t('common.back_to_feed') }}</router-link>
   </div>
 
   <template v-else-if="post">
@@ -437,17 +472,17 @@ async function deletePost() {
             :to="{ name: 'profile', params: { id: post.author.id } }"
             class="post-head-author meta-link"
           >{{ post.author.username }}</router-link>
-          <time v-if="isoDate(post.created_at)" :datetime="isoDate(post.created_at)" class="muted">
-            {{ formatDate(post.created_at) }}
+          <time v-if="isoDate(shownDate)" :datetime="isoDate(shownDate)" class="muted">
+            {{ formatDate(shownDate) }}
           </time>
           <span v-if="wasEdited" class="faint edited-mark" :title="formatDate(post.updated_at)">
-            edited {{ formatDate(post.updated_at) }}
+            {{ $t('post.edited', { when: formatDate(post.updated_at) }) }}
           </span>
         </div>
         <span class="spacer"></span>
         <router-link v-if="isOwner" :to="{ name: 'edit-post', params: { id: post.id } }"
-                     class="btn ghost sm">✏️ Edit</router-link>
-        <button v-if="isOwner" class="ghost sm danger-text" @click="deletePost">Delete</button>
+                     class="btn ghost sm"><AppIcon name="edit" /> {{ $t('common.edit') }}</router-link>
+        <button v-if="isOwner" class="ghost sm danger-text" @click="deletePost">{{ $t('common.delete') }}</button>
       </header>
 
       <h1 class="post-title">{{ post.title }}</h1>
@@ -462,6 +497,8 @@ async function deletePost() {
       <div v-if="post.tags && post.tags.length" class="post-tags">
         <TagList :tags="post.tags" />
       </div>
+
+      <SeriesNav v-if="post.series" :series="post.series" :post-id="post.id" />
 
       <!-- content_html is server-rendered by cmark-gfm in SAFE mode; raw
            HTML in the source is escaped before it ever reaches the client.
@@ -497,48 +534,58 @@ async function deletePost() {
         </div>
       </div>
 
+      <button v-if="resumeAt && !focusMode" type="button" class="ghost sm resume" @click="resume">
+        <AppIcon name="clock" /> {{ $t('post.resume', { n: resumeAt }) }}
+      </button>
+
       <TableOfContents :body="bodyEl" :revision="bodyHtml" />
 
       <div v-if="bodyHtml" ref="bodyEl" class="post-body reader-body" :class="{ 'reader-serif-body': readerSerif }"
         :style="{ fontSize: `${readerSize}em`, maxWidth: readerMeasure === 'comfortable' ? '58ch' : undefined }" v-html="bodyHtml"></div>
       <p v-else class="post-content">{{ post.content }}</p>
 
+      <PollCard v-if="post.poll" :poll="post.poll" :post-id="post.id" :votable="!post.is_draft"
+                @update="(poll) => { if (post) post.poll = poll }" />
+
       <div v-if="!focusMode" class="row tight post-actions">
         <!-- Publishing from the post itself, because that is where the
              author lands after saving a draft and re-reading it. -->
         <button v-if="isOwner && post.is_draft" :disabled="publishing" @click="publishDraft">
-          {{ publishing ? 'Publishing…' : 'Publish' }}
+          {{ $t(publishing ? 'post.publishing' : 'post.publish') }}
         </button>
         <button
-          v-if="auth.isAuthed"
+          v-if="!post.is_draft"
+          type="button"
           class="ghost"
           :class="{ liked }"
           :disabled="likeBusy"
           :aria-pressed="liked"
           @click="toggleLike"
         >
-          <span aria-hidden="true">{{ liked ? '♥' : '♡' }}</span>
-          {{ liked ? 'Liked' : 'Like' }}
+          <AppIcon :name="liked ? 'heart-filled' : 'heart'" />
+          {{ $t(liked ? 'post.liked' : 'post.like') }}
+          <span v-if="likes" class="action-count">{{ likes }}</span>
         </button>
         <button
-          v-if="auth.isAuthed"
+          v-if="!post.is_draft"
+          type="button"
           class="ghost"
           :class="{ saved: bookmarked }"
           :disabled="bookmarkBusy"
           :aria-pressed="bookmarked"
           @click="toggleBookmark"
         >
-          <span aria-hidden="true">{{ bookmarked ? '🔖' : '📑' }}</span>
-          {{ bookmarked ? 'Saved' : 'Save' }}
+          <AppIcon :name="bookmarked ? 'bookmark-filled' : 'bookmark'" />
+          {{ $t(bookmarked ? 'post.saved' : 'post.save') }}
         </button>
-        <span class="muted">{{ likes }} like{{ likes === 1 ? '' : 's' }}</span>
         <button v-if="!post.is_draft" type="button" class="ghost" @click="sharePost">
-          <span aria-hidden="true">🔗</span> Share
+          <AppIcon name="share" /> {{ $t('post.share') }}
         </button>
         <span class="spacer"></span>
         <ReportButton v-if="auth.isAuthed && !isOwner" target-type="post" :target-id="post.id" />
       </div>
     </article>
+    <SeriesNav v-if="post.series && !focusMode" :series="post.series" :post-id="post.id" ends />
 
     <div class="reader-return"><button type="button" class="ghost sm" @click="backToTop">↑ {{ $t('reader.top') }}</button></div>
     <section v-if="!focusMode" class="comments">
@@ -573,7 +620,6 @@ async function deletePost() {
         <button type="button" class="ghost sm" @click="load">{{ $t('reader.retry_comments') }}</button>
       </p>
       <div v-if="!commentsError && !commentsLoading && !comments.length" class="empty-state">
-        <span class="emoji" aria-hidden="true">💬</span>
         <p>{{ $t('comments.empty') }}</p>
       </div>
 
@@ -609,7 +655,7 @@ async function deletePost() {
 .reader-body { margin-inline: auto; }
 .reader-serif-body { font-family: Georgia, 'Times New Roman', serif; line-height: 1.85; }
 .reader-focus { border-color: var(--accent); }
-.reader-return { text-align: right; }
+.reader-return { margin-top: var(--sp-4); text-align: right; }
 @media (max-width: 420px) { .reading-settings > label, .reading-settings > .reader-field { flex: 1 1 100%; } }
 @media print {
   .reading-tools, .reader-return, .post-actions, .comments, :deep(.related), :deep(.toc), .read-progress, .post-head .btn, .post-head button { display: none !important; }
@@ -665,7 +711,10 @@ async function deletePost() {
 .post-meta-line { margin-bottom: var(--sp-3); }
 .post-tags { margin-bottom: var(--sp-5); }
 
+.resume { margin-bottom: var(--sp-4); border-color: var(--accent); }
 .post-actions { margin-top: var(--sp-5); }
+.post-actions .action-count { color: var(--text-dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .post-actions > button { flex: 1 1 auto; padding-inline: var(--sp-2); font-size: .875rem; } .post-actions .spacer { display: none; } }
 .post-actions .liked { color: var(--danger); border-color: var(--danger); }
 .post-actions .saved { color: var(--accent); border-color: var(--accent); }
 

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import Avatar from '@/components/Avatar.vue'
 import { ref, computed, onMounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import ActivityChart from '@/components/ActivityChart.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import { usersApi } from '@/api/users'
 import { authApi, type User } from '@/api/auth'
 import { postsApi, type Post } from '@/api/posts'
@@ -16,7 +19,7 @@ const props = defineProps<{ id: number }>()
 
 const PAGE_SIZE = 20
 
-const user = ref<User | null>(null)
+const user = ref<User & { online?: boolean; website?: string } | null>(null)
 const posts = ref<Post[]>([])
 const nextCursor = ref<number | null>(null)
 const loadingMore = ref(false)
@@ -29,6 +32,7 @@ const verificationSent = ref(false)
 
 const auth = useAuthStore()
 const toasts = useToastStore()
+const { t } = useI18n()
 const { setPageMeta } = usePageMeta()
 
 watch(user, (value) => {
@@ -51,6 +55,7 @@ const unverifiedBanner = computed(() =>
 
 const editing = ref(false)
 const editBio = ref('')
+const editWebsite = ref('')
 const editEmail = ref('')
 const editCurrentPassword = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -75,7 +80,7 @@ async function load() {
     editBio.value = u.bio ?? ''
     editEmail.value = isMe.value ? (auth.user?.email ?? '') : ''
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'User not found'
+    error.value = e?.response?.data?.error ?? t('profile.not_found')
   } finally {
     loading.value = false
   }
@@ -90,7 +95,7 @@ async function loadMorePosts() {
     for (const p of page.posts) if (!seen.has(p.id)) posts.value.push(p)
     nextCursor.value = page.next_cursor ?? null
   } catch {
-    toasts.push('Could not load more posts', 'error')
+    toasts.push(t('profile.more_failed'), 'error')
   } finally {
     loadingMore.value = false
   }
@@ -100,6 +105,7 @@ onMounted(load)
 watch(() => props.id, load)
 
 function startEditing() {
+  editWebsite.value = user.value?.website ?? ''
   editBio.value = user.value?.bio ?? ''
   editEmail.value = auth.user?.email ?? ''
   editCurrentPassword.value = ''
@@ -109,8 +115,9 @@ function startEditing() {
 async function saveProfile() {
   saving.value = true
   try {
-    const payload: { email?: string; bio?: string; current_password?: string } = {
+    const payload: Parameters<typeof usersApi.updateProfile>[0] = {
       bio: editBio.value,
+      website: editWebsite.value.trim(),
     }
     const wasEmailChange = emailChanged.value
     if (wasEmailChange) {
@@ -118,7 +125,7 @@ async function saveProfile() {
       payload.current_password = editCurrentPassword.value
     }
     const res = await usersApi.updateProfile(payload)
-    user.value = { ...user.value!, email: res.user.email, bio: res.user.bio }
+    user.value = { ...user.value!, email: res.user.email, bio: res.user.bio, website: payload.website || undefined }
     auth.patchUser({
       email: res.user.email,
       bio: res.user.bio,
@@ -129,12 +136,12 @@ async function saveProfile() {
     if (wasEmailChange) verificationSent.value = false
     toasts.push(
       wasEmailChange
-        ? 'Profile updated. Check your email to verify the new address.'
-        : 'Profile updated',
+        ? t('profile.updated_email')
+        : t('profile.updated'),
       'ok',
     )
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not save', 'error')
+    toasts.push(e?.response?.data?.error ?? t('profile.save_failed'), 'error')
   } finally {
     saving.value = false
   }
@@ -149,9 +156,9 @@ async function onFileChange(ev: Event) {
     const res = await usersApi.uploadImage(file)
     user.value = { ...user.value!, profile_image: res.profile_image }
     auth.patchUser({ profile_image: res.profile_image })
-    toasts.push('Avatar updated', 'ok')
+    toasts.push(t('profile.avatar_updated'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Upload failed', 'error')
+    toasts.push(e?.response?.data?.error ?? t('profile.upload_failed'), 'error')
   } finally {
     uploading.value = false
     if (fileInput.value) fileInput.value.value = ''
@@ -162,11 +169,11 @@ async function resendVerification() {
   if (resending.value) return
   resending.value = true
   try {
-    const res = await authApi.resendVerification()
+    await authApi.resendVerification()
     verificationSent.value = true
-    toasts.push(res.message ?? 'Verification email sent', 'ok')
+    toasts.push(t('profile.resent_toast'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not send verification email', 'error')
+    toasts.push(e?.response?.data?.error ?? t('profile.resend_failed'), 'error')
   } finally {
     resending.value = false
   }
@@ -175,7 +182,7 @@ async function resendVerification() {
 
 <template>
   <template v-if="loading">
-    <p class="visually-hidden" role="status">Loading profile…</p>
+    <p class="visually-hidden" role="status">{{ $t('profile.loading') }}</p>
     <div class="card profile-head" aria-hidden="true">
       <span class="avatar lg skeleton"></span>
       <div style="flex: 1;">
@@ -187,9 +194,8 @@ async function resendVerification() {
   </template>
 
   <div v-else-if="error" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">👤</span>
     <p class="error">{{ error }}</p>
-    <router-link to="/" class="btn ghost">Back to the feed</router-link>
+    <router-link to="/" class="btn ghost">{{ $t('common.back_to_feed') }}</router-link>
   </div>
 
   <template v-else-if="user">
@@ -198,27 +204,30 @@ async function resendVerification() {
       <div class="profile-ident">
         <h1 class="profile-name">
           {{ user.username }}
-          <span v-if="user.online" class="online-pill" title="Online now">● Online</span>
+          <span v-if="user.online" class="online-pill" :title="$t('profile.online_now')">● {{ $t('profile.online') }}</span>
         </h1>
         <div v-if="displayEmail" class="muted profile-email">{{ displayEmail }}</div>
+        <a v-if="user.website" :href="user.website" class="profile-website" target="_blank" rel="nofollow ugc noopener noreferrer">
+          <AppIcon name="link" />{{ user.website.replace(/^https?:\/\//, '').replace(/\/$/, '') }}
+        </a>
       </div>
       <div class="row tight profile-head-actions">
-        <button v-if="isMe && !editing" class="ghost" @click="startEditing">Edit profile</button>
+        <button v-if="isMe && !editing" class="ghost" @click="startEditing">{{ $t('profile.edit') }}</button>
         <router-link
           v-if="!isMe && auth.isAuthed"
           :to="{ name: 'messages', query: { user: id } }"
           class="btn ghost"
         >
-          <span aria-hidden="true">✉️</span> Message
+          <AppIcon name="message" /> {{ $t('profile.message') }}
         </router-link>
       </div>
     </header>
 
     <div v-if="unverifiedBanner" class="card verify-banner" role="status">
       <div class="verify-banner-text">
-        <strong>Email not verified</strong>
+        <strong>{{ $t('profile.unverified') }}</strong>
         <p class="muted" style="margin: 0;">
-          Verify your email address to unlock every account feature.
+          {{ $t('profile.unverified_text') }}
         </p>
       </div>
       <button
@@ -227,7 +236,7 @@ async function resendVerification() {
         :disabled="resending || verificationSent"
         @click="resendVerification"
       >
-        {{ resending ? 'Sending…' : verificationSent ? 'Email sent ✓' : 'Resend verification email' }}
+        {{ $t(resending ? 'common.sending' : verificationSent ? 'profile.resent' : 'profile.resend') }}
       </button>
     </div>
 
@@ -237,36 +246,39 @@ async function resendVerification() {
     </div>
 
     <section v-if="editing" class="card">
-      <h2 class="section-heading">Edit profile</h2>
+      <h2 class="section-heading">{{ $t('profile.edit') }}</h2>
       <form @submit.prevent="saveProfile">
-        <label for="prof-email">Email</label>
+        <label for="prof-email">{{ $t('auth.email') }}</label>
         <input id="prof-email" v-model="editEmail" type="email" autocomplete="email" />
 
         <template v-if="emailChanged">
-          <label for="prof-cur-pw">Current password (required to change email)</label>
+          <label for="prof-cur-pw">{{ $t('profile.current_password') }}</label>
           <input id="prof-cur-pw" v-model="editCurrentPassword" type="password"
                  autocomplete="current-password" />
           <p class="muted" style="margin-top: var(--sp-2);">
-            A verification email will be sent to the new address; access to the
-            account is restricted until it's confirmed.
+            {{ $t('profile.email_note') }}
           </p>
         </template>
 
-        <label for="prof-bio">Bio</label>
+        <label for="prof-bio">{{ $t('profile.bio') }}</label>
         <textarea id="prof-bio" v-model="editBio" rows="4" maxlength="500"></textarea>
 
-        <label for="prof-avatar">Profile image</label>
+        <label for="prof-website">{{ $t('profile.website') }}</label>
+        <input id="prof-website" v-model="editWebsite" type="url" inputmode="url" pattern="https?://.+" maxlength="200"
+               placeholder="https://" :title="$t('profile.website_hint')" autocomplete="url" />
+
+        <label for="prof-avatar">{{ $t('profile.image') }}</label>
         <input id="prof-avatar" ref="fileInput" type="file" accept="image/*"
                :disabled="uploading" @change="onFileChange" />
         <p class="muted" style="margin-top: var(--sp-2);">
-          {{ uploading ? 'Uploading…' : 'JPEG / PNG / WebP. Uploaded immediately.' }}
+          {{ $t(uploading ? 'profile.uploading' : 'profile.image_hint') }}
         </p>
 
         <div class="row tight" style="margin-top: var(--sp-5);">
           <button type="submit" :disabled="saving || (emailChanged && !editCurrentPassword)">
-            {{ saving ? 'Saving…' : 'Save' }}
+            {{ $t(saving ? 'common.saving' : 'common.save') }}
           </button>
-          <button type="button" class="ghost" @click="editing = false">Cancel</button>
+          <button type="button" class="ghost" @click="editing = false">{{ $t('common.cancel') }}</button>
         </div>
       </form>
     </section>
@@ -275,11 +287,12 @@ async function resendVerification() {
       <p class="post-content" style="margin: 0;">{{ user.bio }}</p>
     </section>
 
-    <h2 class="section-heading posts-heading">Posts</h2>
+    <ActivityChart :user-id="id" />
+
+    <h2 class="section-heading posts-heading">{{ $t('profile.posts') }}</h2>
     <div v-if="!posts.length" class="empty-state">
-      <span class="emoji" aria-hidden="true">📝</span>
-      <p>{{ isMe ? "You haven't published anything yet." : 'No posts yet.' }}</p>
-      <router-link v-if="isMe" :to="{ name: 'create-post' }" class="btn">Write your first post</router-link>
+      <p>{{ $t(isMe ? 'profile.none_mine' : 'profile.none') }}</p>
+      <router-link v-if="isMe" :to="{ name: 'create-post' }" class="btn">{{ $t('profile.first') }}</router-link>
     </div>
     <PostCard v-for="p in posts" :key="p.id" :post="p" clamp />
 
@@ -317,6 +330,7 @@ async function resendVerification() {
   border-radius: 999px;
 }
 .profile-email { overflow-wrap: anywhere; }
+.profile-website { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: .875rem; overflow-wrap: anywhere; }
 .profile-head-actions { margin-left: auto; }
 
 .verify-banner {
@@ -331,9 +345,9 @@ async function resendVerification() {
 .verify-banner-text { min-width: 0; flex: 1 1 14rem; }
 
 .profile-bar {
-  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
 }
 
 .section-heading { font-size: var(--step-1); margin: 0 0 var(--sp-4); }

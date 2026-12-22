@@ -11,10 +11,51 @@ export interface Tag {
   label: string    // what the first author to use it typed, for display
 }
 
+export interface PollOption { id: number; label: string; votes: number }
+
+export interface Poll {
+  id: number
+  question: string
+  closes_at: string | null
+  closed: boolean
+  my_vote: number | null      // option id; null for anonymous readers
+  total: number
+  options: PollOption[]
+}
+
+export interface PostSeries {
+  id: number
+  title: string
+  posts: { id: number; title: string }[]   // in reading order, this post included
+}
+
+export interface SeriesPage {
+  id: number
+  title: string
+  author: PostAuthor
+  posts: Post[]
+}
+
+export interface PollInput { question: string; options: string[]; closes_at: string | null }
+
+// Leaving `poll` or `series` out keeps what is stored. `poll: null` and
+// `series: ''` remove it.
+export interface PostPayload {
+  title?: string
+  content?: string
+  tags?: string[]
+  draft?: boolean
+  publish_at?: string | null
+  poll?: PollInput | null
+  series?: string
+}
+
+export interface Revision { id: number; title: string; length: number; created_at: string }
+
 export interface Post {
   id: number
   title: string
-  content: string             // raw markdown source as authored
+  content?: string            // raw markdown; single-post and drafts endpoints only
   content_html?: string       // sanitized HTML rendered server-side (cmark-gfm SAFE)
   created_at: string
   updated_at: string
@@ -34,6 +75,9 @@ export interface Post {
   tags?: Tag[]
   // The viewer's own saved state, sent on the single-post endpoint only.
   bookmarked?: boolean
+  has_poll?: boolean          // listings only; the single post carries `poll`
+  poll?: Poll
+  series?: PostSeries
   author?: PostAuthor
 }
 
@@ -133,7 +177,27 @@ export const postsApi = {
       .post<PreviewResult>('/posts/preview', { content }, { signal })
       .then(r => r.data)
   },
-  create(payload: { title: string; content: string; tags?: string[]; draft?: boolean; publish_at?: string }) {
+  random() {
+    return api.get<{ id: number }>('/posts/random').then(r => r.data.id)
+  },
+  vote(id: number, optionId: number) {
+    return api.post<{ poll: Poll }>(`/posts/${id}/poll/vote`, { option_id: optionId }).then(r => r.data.poll)
+  },
+  series(id: number) {
+    return api.get<SeriesPage>(`/series/${id}`).then(r => r.data)
+  },
+  mySeries() {
+    return api.get<{ series: { id: number; title: string; posts: number }[] }>('/account/series')
+      .then(r => r.data.series)
+  },
+  revisions(id: number) {
+    return api.get<{ revisions: Revision[] }>(`/posts/${id}/revisions`).then(r => r.data.revisions)
+  },
+  revision(id: number, revisionId: number) {
+    return api.get<{ id: number; title: string; content: string; created_at: string }>(
+      `/posts/${id}/revisions/${revisionId}`).then(r => r.data)
+  },
+  create(payload: PostPayload & { title: string; content: string }) {
     return api.post('/posts', payload).then(r => r.data)
   },
   // Upload an inline image; returns a same-origin URL to embed as Markdown
@@ -152,10 +216,7 @@ export const postsApi = {
   // them. Omitting `draft` leaves the published state alone. `publish_at`:
   // an ISO instant schedules the post (and makes it a draft until then);
   // null clears an existing schedule.
-  update(id: number, payload: {
-    title?: string; content?: string; tags?: string[]; draft?: boolean
-    publish_at?: string | null
-  }) {
+  update(id: number, payload: PostPayload) {
     return api.put<{ message: string; post: Post }>(`/posts/${id}`, payload).then(r => r.data)
   },
   remove(id: number) {

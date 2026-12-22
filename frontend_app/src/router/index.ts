@@ -31,6 +31,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/notifications',     name: 'notifications', component: () => import('@/views/NotificationsView.vue'), meta: { auth: true, titleKey: 'nav.notifications' } },
   { path: '/messages',          name: 'messages',      component: () => import('@/views/MessagesView.vue'), meta: { auth: true, titleKey: 'nav.messages' } },
   { path: '/posts/:id',         name: 'post',          component: () => import('@/views/PostView.vue'), beforeEnter: validPositiveId, props: r => ({ id: Number(r.params.id) }), meta: { titleKey: 'pages.post' } },
+  { path: '/series/:id',        name: 'series',        component: () => import('@/views/SeriesView.vue'), beforeEnter: validPositiveId, props: r => ({ id: Number(r.params.id) }), meta: { titleKey: 'pages.series' } },
+  { path: '/stats',             name: 'stats',         component: () => import('@/views/StatsView.vue'), meta: { auth: true, titleKey: 'nav.stats' } },
   { path: '/profile/:id',       name: 'profile',       component: () => import('@/views/ProfileView.vue'), beforeEnter: validPositiveId, props: r => ({ id: Number(r.params.id) }), meta: { titleKey: 'nav.profile' } },
   { path: '/login/2fa',         name: 'verify-2fa',    component: () => import('@/views/Verify2FAView.vue'), meta: { titleKey: 'pages.verify_2fa' } },
   { path: '/account/security',  name: 'security-2fa',  component: () => import('@/views/Security2FAView.vue'), meta: { auth: true, titleKey: 'pages.account_security' } },
@@ -45,8 +47,6 @@ const routes: RouteRecordRaw[] = [
   { path: '/:catchAll(.*)',     name: 'not-found',     component: () => import('@/views/NotFoundView.vue'), meta: { titleKey: 'pages.not_found' } },
 ]
 
-export const router = createRouter({
-  history: createWebHashHistory(),
 // Going back returns to where the reader was, but the list they were in has
 // to load again first. Gives up after a moment and lands as far as it can.
 function tallEnough(top: number): Promise<void> {
@@ -61,13 +61,18 @@ function tallEnough(top: number): Promise<void> {
   })
 }
 
+export const router = createRouter({
+  history: createWebHashHistory(),
   routes,
   async scrollBehavior(to, from, saved) {
     if (saved?.top) {
       await tallEnough(saved.top)
       return { ...saved, behavior: 'instant' }
     }
-    return { top: 0 }
+    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+    // Switching a feed tab or filter keeps the controls under the finger.
+    if (to.name === 'home' && from.name === 'home') return false
+    return { top: 0, behavior: 'instant' }
   },
 })
 

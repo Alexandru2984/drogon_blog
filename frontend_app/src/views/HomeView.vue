@@ -6,6 +6,7 @@ import { postsApi, type Post, type TagSummary } from '@/api/posts'
 import { socialApi } from '@/api/social'
 import { useAuthStore } from '@/stores/auth'
 import AppIcon from '@/components/AppIcon.vue'
+import ContinueReading from '@/components/ContinueReading.vue'
 import PostCard from '@/components/PostCard.vue'
 import PostCardSkeleton from '@/components/PostCardSkeleton.vue'
 
@@ -95,6 +96,8 @@ onBeforeUnmount(() => { disposed = true; ++loadSeq; controller?.abort(); observe
       <div class="masthead-note"><span class="masthead-rule" aria-hidden="true"></span><p class="journal-intro">{{ $t('journal.intro') }}</p><a href="/feed.xml" class="text-link"><AppIcon name="rss" />{{ $t('feed.rss') }}</a></div>
     </div>
   </section>
+
+  <ContinueReading />
 
   <div class="journal-layout">
     <section class="journal-feed" :aria-label="$t('feed.heading')">

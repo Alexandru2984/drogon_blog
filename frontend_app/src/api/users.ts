@@ -1,5 +1,6 @@
 import { api } from './client'
 import type { User } from './auth'
+import type { Post } from './posts'
 
 export interface UserSummary {
   id: number
@@ -9,9 +10,23 @@ export interface UserSummary {
   online?: boolean
 }
 
+export interface AuthorStats {
+  totals: Record<'posts' | 'views' | 'likes' | 'comments' | 'saves' | 'followers', number>
+  daily:  { day: string; views: number }[]     // the last 30 days, oldest first
+  top:    Post[]
+}
+
 export const usersApi = {
   get(id: number) {
-    return api.get<User & { online?: boolean }>(`/users/${id}`).then(r => r.data)
+    return api.get<User & { online?: boolean; website?: string }>(`/users/${id}`).then(r => r.data)
+  },
+  // Days without anything public are left out.
+  activity(id: number) {
+    return api.get<{ days: { day: string; count: number }[] }>(`/users/${id}/activity`)
+      .then(r => r.data.days)
+  },
+  myStats() {
+    return api.get<AuthorStats>('/account/stats').then(r => r.data)
   },
   search(q?: string, before?: number, limit = 20) {
     return api.get<{ users: UserSummary[]; next_cursor?: number | null }>(
@@ -19,7 +34,7 @@ export const usersApi = {
       { params: { ...(q ? { q } : {}), ...(before ? { before } : {}), limit } },
     ).then(r => r.data)
   },
-  updateProfile(payload: { email?: string; bio?: string; current_password?: string }) {
+  updateProfile(payload: { email?: string; bio?: string; website?: string; current_password?: string }) {
     return api.put('/users/profile', payload).then(r => r.data)
   },
   uploadImage(file: File) {

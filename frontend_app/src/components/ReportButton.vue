@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import AppIcon from '@/components/AppIcon.vue'
 import { moderationApi, type ReportReason, type ReportTargetType } from '@/api/moderation'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ targetType: ReportTargetType; targetId: number }>()
 
 const toasts = useToastStore()
+const { t } = useI18n()
 
 const open    = ref(false)
 const sent    = ref(false)
@@ -13,13 +16,7 @@ const busy    = ref(false)
 const reason  = ref<ReportReason>('spam')
 const detail  = ref('')
 
-const reasons: { value: ReportReason; label: string }[] = [
-  { value: 'spam',        label: 'Spam' },
-  { value: 'harassment',  label: 'Harassment' },
-  { value: 'illegal',     label: 'Illegal content' },
-  { value: 'sexual',      label: 'Sexual content' },
-  { value: 'other',       label: 'Other' },
-]
+const reasons: ReportReason[] = ['spam', 'harassment', 'illegal', 'sexual', 'other']
 
 function start() {
   open.value = true
@@ -40,7 +37,7 @@ async function submit() {
     })
     sent.value = true
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not send report', 'error')
+    toasts.push(e?.response?.data?.error ?? t('report.failed'), 'error')
   } finally {
     busy.value = false
   }
@@ -50,37 +47,37 @@ async function submit() {
 <template>
   <div class="report" :class="{ open }">
     <button v-if="!open" class="quiet sm" @click="start">
-      <span aria-hidden="true">🚩</span> Report
+      <AppIcon name="flag" /> {{ $t('report.open') }}
     </button>
 
     <div v-else class="card report-form">
       <template v-if="sent">
-        <p class="muted">Thanks — a moderator will take a look.</p>
-        <button class="quiet sm" @click="open = false">Close</button>
+        <p class="muted">{{ $t('report.thanks') }}</p>
+        <button class="quiet sm" @click="open = false">{{ $t('common.close') }}</button>
       </template>
       <template v-else>
         <p class="report-heading">
-          Report this {{ targetType }}
+          {{ $t(`report.title_${targetType}`) }}
         </p>
-        <label class="visually-hidden" :for="`report-reason-${targetType}-${targetId}`">Reason</label>
+        <label class="visually-hidden" :for="`report-reason-${targetType}-${targetId}`">{{ $t('report.reason') }}</label>
         <select :id="`report-reason-${targetType}-${targetId}`" v-model="reason">
-          <option v-for="r in reasons" :key="r.value" :value="r.value">{{ r.label }}</option>
+          <option v-for="r in reasons" :key="r" :value="r">{{ $t(`report.${r}`) }}</option>
         </select>
         <label class="visually-hidden" :for="`report-detail-${targetType}-${targetId}`">
-          Additional details (optional)
+          {{ $t('report.detail') }}
         </label>
         <textarea
           :id="`report-detail-${targetType}-${targetId}`"
           v-model="detail"
           rows="2"
           maxlength="2000"
-          placeholder="Additional details (optional)…"
+          :placeholder="$t('report.detail')"
         ></textarea>
         <div class="row tight" style="margin-top: var(--sp-2);">
           <button class="sm" :disabled="busy" @click="submit">
-            {{ busy ? 'Sending…' : 'Send report' }}
+            {{ $t(busy ? 'common.sending' : 'report.send') }}
           </button>
-          <button type="button" class="quiet sm" @click="open = false">Cancel</button>
+          <button type="button" class="quiet sm" @click="open = false">{{ $t('common.cancel') }}</button>
         </div>
       </template>
     </div>

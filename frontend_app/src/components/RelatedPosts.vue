@@ -39,7 +39,7 @@ watch(() => props.postId, (id) => { load(id) }, { immediate: true })
 
 <template>
   <section v-if="!loading && posts.length" class="related" aria-labelledby="related-heading">
-    <h2 id="related-heading" class="related-heading">More like this</h2>
+    <h2 id="related-heading" class="related-heading">{{ $t('post.related') }}</h2>
     <ul class="related-list">
       <li v-for="p in posts" :key="p.id" class="related-item card">
         <router-link :to="{ name: 'post', params: { id: p.id } }" class="related-title">

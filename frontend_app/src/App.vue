@@ -11,7 +11,10 @@ import ToastList            from '@/components/ToastList.vue'
 import LocaleSwitcher       from '@/components/LocaleSwitcher.vue'
 import ThemeToggle          from '@/components/ThemeToggle.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import CommandPalette       from '@/components/CommandPalette.vue'
 import AccountMenu          from '@/components/AccountMenu.vue'
+import { useCommandPalette } from '@/composables/useCommandPalette'
+import { useReadingHistory } from '@/composables/useReadingHistory'
 import { clearPageMeta, pageMetaOverride } from '@/composables/usePageMeta'
 
 const auth     = useAuthStore()
@@ -22,6 +25,8 @@ const notifs   = useNotificationsStore()
 const router   = useRouter()
 const route    = useRoute()
 const { t, locale } = useI18n()
+const { open: paletteOpen } = useCommandPalette()
+const history = useReadingHistory()
 
 const searchInput = ref('')
 const drawerOpen  = ref(false)
@@ -78,6 +83,8 @@ async function doLogout() {
   messages.disconnectSocket()
   messages.clear()
   await auth.logout()
+  // What was read here is nobody else's business on a shared computer.
+  history.clear()
   toasts.push('Logged out', 'ok')
   router.push({ name: 'home' })
 }
@@ -202,6 +209,7 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
 </script>
 
 <template>
+  <CommandPalette />
   <a class="skip-link" href="#main">{{ $t('a11y.skip_to_content') }}</a>
 
   <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
@@ -220,6 +228,7 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
           :placeholder="$t('nav.search_placeholder')"
           :aria-label="$t('nav.search_aria')"
         />
+        <kbd class="nav-kbd" :title="$t('nav.quick')" @click="paletteOpen = true">Ctrl K</kbd>
       </form>
 
       <div class="nav-links">
@@ -244,6 +253,7 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
             </router-link>
             <router-link :to="{ name: 'drafts' }" role="menuitem">{{ $t('nav.drafts') }}</router-link>
             <router-link :to="{ name: 'bookmarks' }" role="menuitem">{{ $t('nav.saved') }}</router-link>
+            <router-link :to="{ name: 'stats' }" role="menuitem">{{ $t('nav.stats') }}</router-link>
             <router-link to="/account/security" role="menuitem">{{ $t('nav.two_fa') }}</router-link>
             <router-link :to="{ name: 'account-data' }" role="menuitem">
               {{ $t('nav.your_data') }}
@@ -262,6 +272,9 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
         <LocaleSwitcher />
       </div>
 
+      <button type="button" class="nav-find" :aria-label="$t('nav.quick')" @click="paletteOpen = true">
+        <AppIcon name="search" />
+      </button>
       <button
         class="nav-toggle"
         :aria-expanded="drawerOpen"
@@ -303,6 +316,7 @@ const isStaff = computed(() => user.value?.role === 'moderator' || user.value?.r
         <router-link to="/posts/new">{{ $t('nav.new_post') }}</router-link>
         <router-link :to="{ name: 'drafts' }">{{ $t('nav.drafts') }}</router-link>
         <router-link :to="{ name: 'bookmarks' }">{{ $t('nav.saved') }}</router-link>
+        <router-link :to="{ name: 'stats' }">{{ $t('nav.stats') }}</router-link>
         <router-link :to="{ name: 'notifications' }">
           {{ $t('nav.notifications') }}
           <span v-if="unreadNotifs" class="nav-badge">{{ unreadNotifs }}</span>

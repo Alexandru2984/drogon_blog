@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { socialApi, type FollowStats } from '@/api/social'
 import BlockButton from '@/components/BlockButton.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -9,6 +10,7 @@ const props = defineProps<{ userId: number; username: string }>()
 
 const auth   = useAuthStore()
 const toasts = useToastStore()
+const { t } = useI18n()
 
 const stats     = ref<FollowStats | null>(null)
 const busy      = ref(false)
@@ -42,7 +44,7 @@ async function toggle() {
   } catch (e: any) {
     stats.value.is_following = was
     stats.value.followers += was ? 1 : -1
-    toasts.push(e?.response?.data?.error ?? 'Could not update', 'error')
+    toasts.push(e?.response?.data?.error ?? t('profile.follow_failed'), 'error')
   } finally {
     busy.value = false
   }
@@ -58,16 +60,15 @@ async function toggle() {
       :aria-pressed="stats.is_following"
       @click="toggle"
     >
-      {{ stats.is_following ? 'Following' : 'Follow' }}
+      {{ $t(stats.is_following ? 'profile.following' : 'profile.follow') }}
     </button>
 
     <p class="muted follow-counts">
       <!-- Counts are public and worth showing to a signed-out reader too;
            only the button needs an account. -->
-      <strong>{{ stats.followers }}</strong>
-      follower{{ stats.followers === 1 ? '' : 's' }}
+      {{ $t('profile.followers', { n: stats.followers }, stats.followers) }}
       <span aria-hidden="true"> · </span>
-      <strong>{{ stats.following }}</strong> following
+      {{ $t('profile.following_count', { n: stats.following }) }}
     </p>
     <BlockButton v-if="auth.isAuthed && !isMe" :user-id="userId" :username="username"
                  :blocked="stats.is_blocked" @changed="load" />
@@ -75,12 +76,7 @@ async function toggle() {
 </template>
 
 <style scoped>
-.follow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-}
+/* Lays its parts out in the parent row, next to whatever else is there. */
+.follow { display: contents; }
 .follow-counts { margin: 0; }
-.follow-counts strong { color: var(--text); font-variant-numeric: tabular-nums; }
 </style>

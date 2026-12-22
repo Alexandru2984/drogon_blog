@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 // The small "5 min read · 128 views" line under a post heading.
 //
@@ -11,16 +12,17 @@ const props = defineProps<{
   viewCount?: number
   isDraft?: boolean
 }>()
+const { t } = useI18n()
 
 const parts = computed(() => {
   const out: string[] = []
   if (props.readingMinutes && props.readingMinutes > 0) {
-    out.push(`${props.readingMinutes} min read`)
+    out.push(t('post.min_read', { n: props.readingMinutes }))
   }
   // A draft has been read by nobody; showing "0 views" on your own unfinished
   // note is just discouraging.
   if (!props.isDraft && typeof props.viewCount === 'number' && props.viewCount > 0) {
-    out.push(`${props.viewCount} view${props.viewCount === 1 ? '' : 's'}`)
+    out.push(t('post.views', { n: props.viewCount }, props.viewCount))
   }
   return out
 })
@@ -28,10 +30,8 @@ const parts = computed(() => {
 
 <template>
   <p v-if="parts.length || isDraft" class="post-meta">
-    <span v-if="isDraft" class="badge warn">Draft</span>
-    <span v-for="(p, i) in parts" :key="p">
-      <span v-if="i > 0 || isDraft" aria-hidden="true"> · </span>{{ p }}
-    </span>
+    <span v-if="isDraft" class="badge warn">{{ $t('post.draft') }}</span>
+    <span v-for="p in parts" :key="p" class="post-meta-part">{{ p }}</span>
   </p>
 </template>
 
@@ -40,10 +40,10 @@ const parts = computed(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 0.15em;
+  gap: 0 0.5em;
   margin: 0;
   color: var(--text-dim);
   font-size: var(--step--1);
 }
-.post-meta .badge { margin-right: 0.35em; }
+.post-meta > * + .post-meta-part::before { content: "·" / ""; margin-right: 0.5em; }
 </style>

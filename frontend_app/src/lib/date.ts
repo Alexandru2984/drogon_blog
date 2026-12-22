@@ -1,3 +1,5 @@
+import { formattingLocale } from '@/i18n'
+
 /**
  * Safe date parsing and formatting helpers for PostgreSQL / Drogon timestamps.
  *
@@ -32,7 +34,7 @@ export function parseApiDate(raw?: string | null): Date | null {
 export function formatDateTime(raw?: string | null): string {
   if (!raw) return ''
   const d = parseApiDate(raw)
-  return d ? d.toLocaleString() : raw
+  return d ? d.toLocaleString(formattingLocale(), { dateStyle: 'medium', timeStyle: 'short' }) : raw
 }
 
 export function formatDateShort(
@@ -41,7 +43,7 @@ export function formatDateShort(
 ): string {
   if (!raw) return ''
   const d = parseApiDate(raw)
-  return d ? d.toLocaleDateString(undefined, options) : raw
+  return d ? d.toLocaleDateString(formattingLocale(), options) : raw
 }
 
 export function isoDate(raw?: string | null): string {

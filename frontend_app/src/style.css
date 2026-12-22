@@ -42,6 +42,9 @@
   --warn:        #a25b00;
   --warn-soft:   #fdf0dd;
 
+  /* Chart ramp: one hue, evenly spaced lightness, checked per surface. */
+  --heat-1: #e59a85; --heat-2: #cf6a4f; --heat-3: #b03a20; --heat-4: #752210;
+
   /* Fluid type. The clamp() middle term scales with the viewport so the
      scale holds together at 320px and at 2560px without a breakpoint per
      step. rem-based so browser font-size settings still apply. */
@@ -123,6 +126,7 @@
     --ok-soft:     #12271d;
     --warn:        #e0a34a;
     --warn-soft:   #2a1f0e;
+    --heat-1: #8a4c3a; --heat-2: #b9674f; --heat-3: #e58a6e; --heat-4: #ffc0ab;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow:    0 2px 10px rgb(0 0 0 / 0.45);
@@ -159,6 +163,7 @@
   --ok-soft:     #12271d;
   --warn:        #e0a34a;
   --warn-soft:   #2a1f0e;
+  --heat-1: #8a4c3a; --heat-2: #b9674f; --heat-3: #e58a6e; --heat-4: #ffc0ab;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow:    0 2px 10px rgb(0 0 0 / 0.45);
   --shadow-lg: 0 14px 36px rgb(0 0 0 / 0.6);
@@ -740,7 +745,9 @@ input[type="checkbox"], input[type="radio"] {
    narrow ones. Only one of the two is ever in the accessibility tree,
    because `display: none` removes it — duplicated links would otherwise be
    announced twice. */
-.nav-toggle { display: none; }
+.nav-toggle, .nav-find { display: none; }
+.nav-kbd { position: absolute; right: .5rem; top: 50%; transform: translateY(-50%); cursor: pointer; font-size: .6875rem; color: var(--text-dim); }
+.nav-search:focus-within .nav-kbd { display: none; }
 
 .nav-icon-control {
   min-width: 2.75rem !important;
@@ -1022,10 +1029,11 @@ footer {
 @media (max-width: 70rem) {
   .nav-links { display: none; }
   .nav-search { display: none; }
-  .nav-toggle {
+  .nav-find { margin-left: auto; margin-right: var(--sp-2); }
+  .nav-toggle, .nav-find {
     position: relative;
     display: inline-flex;
-    margin-left: auto;
+    justify-content: center;
     background: transparent;
     border: 1px solid var(--border);
     color: var(--text);

@@ -138,10 +138,10 @@ function jumpTo(id: string) {
 </script>
 
 <template>
-  <nav v-if="entries.length" class="toc" aria-label="Contents">
+  <nav v-if="entries.length" class="toc" :aria-label="$t('post.contents')">
     <details :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
       <summary class="toc-heading">
-        Contents <span class="toc-count">({{ entries.length }})</span>
+        {{ $t('post.contents') }} <span class="toc-count">({{ entries.length }})</span>
       </summary>
       <ol class="toc-list">
         <li v-for="e in entries" :key="e.id" :class="['toc-item', `lvl-${e.level}`]">

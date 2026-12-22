@@ -6,6 +6,13 @@ export type Locale = 'en' | 'ro'
 export const SUPPORTED_LOCALES: Locale[] = ['en', 'ro']
 const STORAGE_KEY = 'locale'
 
+// Dates and numbers follow the interface language, in the regional variant
+// the browser prefers when it has one (en-GB rather than en).
+export function formattingLocale(): string {
+  const lang = i18n.global.locale.value as string
+  return navigator.languages?.find(l => l.toLowerCase().startsWith(lang)) ?? lang
+}
+
 // Pick an initial locale: explicit user choice from localStorage wins;
 // then the browser's first-language match; then fall back to English.
 // Kept side-effect-free so importing this module from non-browser
@@ -38,6 +45,17 @@ export const i18n = createI18n({
   globalInjection: true,
   locale:         resolveInitial(),
   fallbackLocale: 'en',
+  // Romanian: 1 vot, 2-19 voturi, 20+ de voturi. A leading extra form, when
+  // there are four, is the wording for zero.
+  pluralRules: {
+    ro(n: number, forms: number) {
+      const zero = forms === 4 ? 1 : 0
+      if (zero && n === 0) return 0
+      if (n === 1) return zero
+      const few = n === 0 || (n % 100 > 0 && n % 100 < 20)
+      return Math.min(zero + (few ? 1 : 2), forms - 1)
+    },
+  },
   messages:       { en, ro },
 })
 
