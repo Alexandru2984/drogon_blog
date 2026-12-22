@@ -4,6 +4,7 @@
 #include "../helpers/Roles.h"
 #include "../helpers/Security.h"
 #include "../helpers/Sessions.h"
+#include "../helpers/Text.h"
 #include "../helpers/Workers.h"
 
 #include <drogon/orm/Exception.h>
@@ -80,7 +81,7 @@ void setHidden(const HttpRequestPtr& req,
             std::string reason;
             if (json && json->isMember("reason")) {
                 reason = (*json)["reason"].asString();
-                if (reason.size() > kMaxDetail) reason.resize(kMaxDetail);
+                reason = text::truncateBytes(reason, kMaxDetail);
             }
 
             const std::string sql = hide
@@ -154,7 +155,7 @@ void ModerationController::createReport(
                            "reason must be spam, harassment, illegal, sexual or other"));
         return;
     }
-    if (detail.size() > kMaxDetail) detail.resize(kMaxDetail);
+    detail = text::truncateBytes(detail, kMaxDetail);
 
     // Reporting is cheap to do and expensive to review, which makes it a
     // natural griefing tool — a handful of accounts can bury a queue.
@@ -297,7 +298,7 @@ void ModerationController::resolveReport(
         return;
     }
     std::string note = (*json)["note"].asString();
-    if (note.size() > kMaxDetail) note.resize(kMaxDetail);
+    note = text::truncateBytes(note, kMaxDetail);
 
     workers::offload(workers::Pool::Auth, callback,
         [req, callback, reportId, status, note] {
@@ -386,7 +387,7 @@ void ModerationController::banUser(
         return;
     }
     std::string reason = (*json)["reason"].asString();
-    if (reason.size() > kMaxDetail) reason.resize(kMaxDetail);
+    reason = text::truncateBytes(reason, kMaxDetail);
 
     workers::offload(workers::Pool::Auth, callback,
         [req, callback, targetUserId, days, reason] {

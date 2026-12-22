@@ -1,6 +1,7 @@
 #include "Sessions.h"
 
 #include "Security.h"
+#include "Text.h"
 
 #include <drogon/drogon.h>
 #include <trantor/utils/Logger.h>
@@ -186,8 +187,7 @@ bool begin(const drogon::HttpRequestPtr& req, int userId)
         // User-Agent is stored to make the session list legible ("Firefox on
         // Linux"), and truncated because it is attacker-controlled text that
         // ends up rendered in that list.
-        std::string ua = req->getHeader("User-Agent");
-        if (ua.size() > 255) ua.resize(255);
+        const std::string ua = text::scrub(req->getHeader("User-Agent"), 255);
 
         db->execSqlSync(
             "INSERT INTO user_sessions (sid, user_id, ip, user_agent) "

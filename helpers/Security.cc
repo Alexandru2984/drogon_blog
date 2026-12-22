@@ -1,5 +1,8 @@
 #include "Security.h"
 
+#include "Text.h"
+
+#include <arpa/inet.h>
 #include <drogon/drogon.h>
 #include <sodium.h>
 
@@ -449,6 +452,21 @@ void registerAdvices()
         drogon::HttpMethod method;
         double         capacity;
         double         refillPerSec;
+namespace {
+bool storableInput(const drogon::HttpRequestPtr& req)
+{
+    for (const auto& [name, value] : req->getParameters())
+        if (!text::storable(name) || !text::storable(value)) return false;
+    if (req->contentType() != drogon::CT_APPLICATION_JSON) return true;
+    try {
+        const auto json = req->getJsonObject();
+        return !json || text::storableJson(*json);
+    } catch (const Json::Exception&) {
+        return true;   // nested past the parser limit; the handler answers 400
+    }
+}
+} // namespace
+
     };
     static const RateRule kRateRules[] = {
         {"/auth/login",                drogon::Post, 5.0, 5.0  / 60.0},   // 5 burst, 5 / min
@@ -586,6 +604,18 @@ void registerAdvices()
             // equality alone also accepts a token from another login.
             const auto session = req->session();
             const auto token = session
+            // Text PostgreSQL cannot store would otherwise surface as a
+            // failed statement: a 500, an error-tracker event, and an easy
+            // way for an anonymous caller to manufacture both.
+            if (!storableInput(req)) {
+                Json::Value body;
+                body["error"] = "Text must be valid UTF-8";
+                auto resp = drogon::HttpResponse::newHttpJsonResponse(body);
+                resp->setStatusCode(drogon::k400BadRequest);
+                applyResponsePolicy(req, resp);
+                return resp;
+            }
+
                 ? session->getOptional<std::string>("csrf_token").value_or("")
                 : std::string{};
             if (token.empty() || !constTimeEq(token, req->getHeader("X-CSRF-Token"))) {

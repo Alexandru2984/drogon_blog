@@ -1,4 +1,5 @@
 #include "Notifications.h"
+#include "Text.h"
 
 #include <drogon/drogon.h>
 #include <trantor/utils/Logger.h>
@@ -7,19 +8,6 @@ using namespace drogon;
 using namespace drogon::orm;
 
 namespace notifications {
-
-namespace {
-// Trim to at most maxBytes without splitting a multi-byte UTF-8 sequence.
-std::string utf8Truncate(const std::string& s, std::size_t maxBytes)
-{
-    if (s.size() <= maxBytes) return s;
-    std::size_t end = maxBytes;
-    while (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) {
-        --end;
-    }
-    return s.substr(0, end) + "…";
-}
-} // namespace
 
 const char* kindName(Kind k)
 {
@@ -141,8 +129,9 @@ Json::Value list(const DbClientPtr& db, int userId, int limit, long long beforeI
                 // A one-line preview. The full comment is one click away and
                 // a notification list that reproduces entire comments stops
                 // being scannable.
-                n["comment_preview"] =
-                    utf8Truncate(row["comment_content"].as<std::string>(), 120);
+                const auto full = row["comment_content"].as<std::string>();
+                n["comment_preview"] = full.size() <= 120
+                    ? full : text::truncateBytes(full, 120) + "…";
             }
             out.append(n);
         }

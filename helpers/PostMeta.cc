@@ -1,5 +1,6 @@
 #include "PostMeta.h"
 #include "Security.h"
+#include "Text.h"
 
 #include <drogon/drogon.h>
 #include <trantor/utils/Logger.h>
@@ -104,7 +105,7 @@ std::vector<Tag> parseTags(const Json::Value& value)
         const auto b = label.find_first_not_of(" \t\r\n");
         const auto e = label.find_last_not_of(" \t\r\n");
         label = (b == std::string::npos) ? slug : label.substr(b, e - b + 1);
-        if (label.size() > 40) label.resize(40);
+        label = text::truncateChars(label, 40);
 
         out.push_back(Tag{slug, label});
         if (out.size() >= kMaxTagsPerPost) break;
@@ -311,7 +312,7 @@ std::string makeExcerpt(const std::string& markdown, std::size_t maxChars)
     // Cut on a word boundary so the ellipsis does not land mid-word.
     auto cut = text.rfind(' ', maxChars);
     if (cut == std::string::npos || cut < maxChars / 2) cut = maxChars;
-    text.resize(cut);
+    text = text::truncateBytes(text, cut);
     while (!text.empty() && (text.back() == ' ' || text.back() == ',')) text.pop_back();
     return text + "…";
 }

@@ -7,6 +7,7 @@
 #include "../helpers/Presence.h"
 #include "../helpers/Roles.h"
 #include "../helpers/Security.h"
+#include "../helpers/Text.h"
 #include "../helpers/Workers.h"
 #include <drogon/orm/Mapper.h>
 #include <drogon/orm/Exception.h>
@@ -500,11 +501,7 @@ void UserController::getAllUsers(const HttpRequestPtr &req,
                     if (bio.size() <= 160) {
                         userJson["bio"] = bio;
                     } else {
-                        std::size_t end = 160;
-                        while (end > 0 && (static_cast<unsigned char>(bio[end]) & 0xC0) == 0x80) {
-                            --end;
-                        }
-                        userJson["bio"] = bio.substr(0, end) + "…";
+                        userJson["bio"] = text::truncateBytes(bio, 160) + "…";
                     }
                 }
                 userJson["online"] = presence::isOnline(static_cast<int>(uid));
