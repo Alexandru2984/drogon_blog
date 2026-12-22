@@ -496,6 +496,9 @@ void registerAdvices()
         // that without affecting human browsing.
         {"/posts/search",              drogon::Get,  10.0, 10.0 / 60.0},  // 10 burst, 10 / min
         {"/posts/discover",            drogon::Get,  30.0, 30.0 / 60.0},
+        {"/posts",                     drogon::Get,  60.0, 1.0},
+        {"/feed.xml",                  drogon::Get,  10.0, 10.0 / 60.0},
+        {"/sitemap.xml",               drogon::Get,  10.0, 10.0 / 60.0},
     };
 
     static const std::unordered_set<std::string> kCsrfExempt = {
@@ -620,7 +623,7 @@ void registerAdvices()
         });
 
     drogon::app().registerPreRoutingAdvice(
-        [](const drogon::HttpRequestPtr& req,
+        [rateLimitEnabled](const drogon::HttpRequestPtr& req,
            drogon::AdviceCallback&& reject,
            drogon::AdviceChainCallback&& next) {
             if (!req->getAttributes()->find("csrf_requires_session")) {
@@ -641,6 +644,18 @@ void registerAdvices()
                 applyResponsePolicy(req, resp);
                 reject(resp);
                 return;
+            }
+            // Every write counts against one per-account budget, on top of
+            // the tighter limits some handlers set. A handler without its own
+            // limit is then still bounded instead of being the way in.
+            const auto userId = session->getOptional<int>("user_id");
+            if (rateLimitEnabled && userId) {
+                if (auto limited = rateLimitOr429(
+                        "writes", "uid:" + std::to_string(*userId), 120.0, 1.0)) {
+                    applyResponsePolicy(req, limited);
+                    reject(limited);
+                    return;
+                }
             }
             next();
         });
