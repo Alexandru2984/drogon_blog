@@ -291,36 +291,35 @@ void AuthController::loginUser(const HttpRequestPtr &req,
         // covers the same ground but is wiped by every deploy, so an
         // attacker who waited for a restart got a fresh budget.
         //
-        // The check runs before the Argon2id verify and still costs the
-        // same wall-clock time either way, because the 429 is returned
-        // only after the hash comparison below — see the throttled branch.
-        // Doing it in that order keeps a throttled account
-        // indistinguishable from a wrong password, so this does not become
-        // an account-existence oracle.
+        // While it is engaged the answer must not depend on the password.
+        // Answering 429 to a correct guess and 401 to a wrong one would turn
+        // the throttle into the oracle it exists to deny, so the password is
+        // not even compared. The refusal is not recorded as a failure either:
+        // that would slide the window forward on every guess and let someone
+        // keep the owner out for as long as they cared to keep guessing.
+        // Usernames are public, so a visible 429 discloses nothing new.
         const bool exists = !users.empty();
-        const auto throttle = exists
-            ? login_throttle::check(static_cast<int>(users[0].getValueOfId()))
-            : login_throttle::Decision{};
+        if (exists) {
+            const int throttledId = static_cast<int>(users[0].getValueOfId());
+            const auto throttle = login_throttle::check(throttledId);
+            if (throttle.throttled) {
+                audit_log::record(req, {"login.throttled", throttledId,
+                                        std::nullopt, std::nullopt,
+                                        Json::objectValue});
+                auto resp = jsonError(k429TooManyRequests,
+                                      "Too many attempts on this account");
+                resp->addHeader("Retry-After",
+                                std::to_string(throttle.retryAfterSeconds));
+                callback(resp);
+                return;
+            }
+        }
 
         // Constant-time path: verify against either the real hash or a dummy
         // hash so the response latency does not leak account existence.
         const std::string& hash = exists ? users[0].getValueOfPasswordHash()
                                          : dummyHash();
-        bool valid = verifyPassword(hash, password) && exists;
-
-        // A correct password on a throttled account is still refused —
-        // otherwise the throttle would not limit guesses at all — but the
-        // counter is not advanced for it, so an attacker cannot keep a
-        // victim locked out any longer than the cap by continuing to guess.
-        if (valid && throttle.throttled) {
-            auto resp = jsonError(k429TooManyRequests,
-                                  "Too many attempts on this account");
-            resp->addHeader("Retry-After",
-                            std::to_string(throttle.retryAfterSeconds));
-            callback(resp);
-            return;
-        }
-        if (throttle.throttled) valid = false;
+        const bool valid = verifyPassword(hash, password) && exists;
 
         if (!valid) {
             if (exists) {
@@ -734,7 +733,12 @@ void AuthController::resetPassword(const HttpRequestPtr &req,
                 "   WHERE token = $1 AND expires_at > NOW()"
                 "   RETURNING user_id"
                 "), updated_user AS ("
-                "  UPDATE users AS u SET password_hash = $2"
+                "  UPDATE users AS u SET password_hash = $2,"
+                // Reaching this point proved control of the mailbox, so a
+                // throttle someone else tripped no longer applies.
+                "         failed_login_count = 0,"
+                "         last_failed_login = NULL,"
+                "         throttle_notified_at = NULL"
                 "    FROM consumed AS c WHERE u.id = c.user_id"
                 "   RETURNING u.id"
                 "), revoked_sessions AS ("

@@ -5,14 +5,22 @@
 #include <drogon/drogon.h>
 #include <trantor/utils/Logger.h>
 
+#include <atomic>
 #include <cstdlib>
 
 namespace login_throttle {
 
 namespace {
 
+#if defined(BLOG_TEST_BUILD)
+std::atomic<bool> g_forced{false};
+#endif
+
 bool disabled()
 {
+#if defined(BLOG_TEST_BUILD)
+    if (g_forced) return false;
+#endif
     // Shares the integration-test escape hatch with the in-memory limiter,
     // so a test run does not have to know about two separate switches.
     const char* v = std::getenv("BLOG_DISABLE_RATE_LIMIT");
@@ -20,6 +28,10 @@ bool disabled()
 }
 
 } // namespace
+
+#if defined(BLOG_TEST_BUILD)
+void forceEnabledForTests(bool on) { g_forced = on; }
+#endif
 
 Decision check(int userId)
 {

@@ -13,8 +13,9 @@
 //
 // On the obvious objection — that throttling by account lets an attacker
 // lock a victim out by failing logins on their behalf — the mitigations
-// are that the delay is capped rather than escalating without bound, that
-// a correct password never advances the counter, and that crossing the
+// are that the window is fixed from the failure that tripped it (attempts
+// refused while it is engaged are not counted, so they cannot extend it),
+// that a completed password reset clears it, and that crossing the
 // threshold emails the account owner. An attack that denies service should
 // at least be visible to the person it targets. Dropping the per-account
 // limit entirely would hand distributed stuffing a free pass, which is the
@@ -44,5 +45,11 @@ void recordSuccess(int userId);
 // `kWindowSeconds`, capped — the window does not grow past this.
 constexpr int kThreshold     = 10;
 constexpr int kWindowSeconds = 900;   // 15 minutes
+
+#if defined(BLOG_TEST_BUILD)
+// The suite runs with BLOG_DISABLE_RATE_LIMIT=1. This turns on the persistent
+// throttle alone, without touching the environment other threads are reading.
+void forceEnabledForTests(bool on);
+#endif
 
 } // namespace login_throttle

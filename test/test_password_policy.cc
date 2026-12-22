@@ -1,3 +1,4 @@
+#include <atomic>
 #include <drogon/drogon_test.h>
 
 #include "../helpers/PasswordPolicy.h"
@@ -110,41 +111,29 @@ DROGON_TEST(PasswordPolicy_BreachCheckIsOptIn)
 // ---------------------------------------------------------------------------
 // Login throttle
 // ---------------------------------------------------------------------------
-// Exercised directly rather than over HTTP: the whole suite runs with
-// BLOG_DISABLE_RATE_LIMIT=1 (every request originates from 127.0.0.1, so
-// the production limits would trip mid-run), and clearing that variable
-// for an HTTP test would switch the per-IP limiter back on for every other
-// test running alongside it. Calling the functions lets the switch be
-// flipped for exactly this test.
+// The whole suite runs with BLOG_DISABLE_RATE_LIMIT=1: every request comes
+// from 127.0.0.1, so the production limits would trip mid-run. These tests
+// switch on the persistent throttle only. It acts per account and needs ten
+// recorded failures, so tests running alongside are unaffected.
 
 #include "../helpers/LoginThrottle.h"
+#include "SyncClient.h"
 
 #include <drogon/drogon.h>
 
 namespace {
 
-// Restores BLOG_DISABLE_RATE_LIMIT on the way out so the rest of the suite
-// keeps the limiter off.
+// Counted, because the tests using it may overlap.
 class ThrottleEnabled
 {
   public:
-    ThrottleEnabled()
-    {
-        const char* prev = std::getenv("BLOG_DISABLE_RATE_LIMIT");
-        had_  = prev != nullptr;
-        prev_ = had_ ? prev : "";
-        unsetenv("BLOG_DISABLE_RATE_LIMIT");
-    }
-    ~ThrottleEnabled()
-    {
-        if (had_) setenv("BLOG_DISABLE_RATE_LIMIT", prev_.c_str(), 1);
-    }
+    ThrottleEnabled()  { if (users_++ == 0) login_throttle::forceEnabledForTests(true); }
+    ~ThrottleEnabled() { if (--users_ == 0) login_throttle::forceEnabledForTests(false); }
     ThrottleEnabled(const ThrottleEnabled&)            = delete;
     ThrottleEnabled& operator=(const ThrottleEnabled&) = delete;
 
   private:
-    bool        had_;
-    std::string prev_;
+    static inline std::atomic<int> users_{0};
 };
 
 int makeThrottleUser()
@@ -221,4 +210,39 @@ DROGON_TEST(LoginThrottle_StaleFailuresDoNotAccumulate)
     CHECK(r[0]["failed_login_count"].as<int>() == 1);
 
     db->execSqlSync("DELETE FROM users WHERE id = $1", uid);
+}
+
+// A throttled account must answer every guess alike. The first version said
+// 429 to the correct password and 401 to wrong ones, which let an attacker
+// keep testing passwords through the throttle and read off the hit.
+DROGON_TEST(LoginThrottle_GivesNoPasswordOracleAndDoesNotSlide)
+{
+    test_support::SyncClient c;
+    REQUIRE(c.signUp("thr_oracle_" + test_support::unique()));
+    auto db = drogon::app().getDbClient();
+    db->execSqlSync(
+        "UPDATE users SET failed_login_count = $2, "
+        "       last_failed_login = NOW() - interval '5 minutes' WHERE id = $1",
+        c.id, login_throttle::kThreshold);
+    const auto before = db->execSqlSync(
+        "SELECT failed_login_count, last_failed_login FROM users WHERE id = $1", c.id);
+
+    ThrottleEnabled on;
+    test_support::SyncClient guesser;
+    Json::Value login;
+    login["username"] = c.username;
+    login["password"] = "definitely-not-it-1";
+    const auto wrong = guesser.post("/auth/login", login);
+    login["password"] = test_support::SyncClient::kPassword;
+    const auto right = guesser.post("/auth/login", login);
+
+    CHECK(wrong->getStatusCode() == drogon::k429TooManyRequests);
+    CHECK(right->getStatusCode() == drogon::k429TooManyRequests);
+    CHECK(wrong->getBody() == right->getBody());
+
+    const auto after = db->execSqlSync(
+        "SELECT failed_login_count, last_failed_login FROM users WHERE id = $1", c.id);
+    CHECK(after[0]["failed_login_count"].as<int>() == login_throttle::kThreshold);
+    CHECK(after[0]["last_failed_login"].as<std::string>() ==
+          before[0]["last_failed_login"].as<std::string>());
 }
