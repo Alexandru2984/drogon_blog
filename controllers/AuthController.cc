@@ -207,7 +207,7 @@ void AuthController::registerUser(const HttpRequestPtr &req,
         if (!byEmail.empty()) {
             (void)hashPassword(password);
             EmailHelper::sendRegistrationAttemptEmail(
-                email, byEmail[0].getValueOfUsername());
+                byEmail[0].getValueOfEmail(), byEmail[0].getValueOfUsername());
             callback(successResp());
             return;
         }
@@ -639,68 +639,44 @@ void AuthController::requestPasswordReset(const HttpRequestPtr &req,
         return;
     }
 
-    // Same response in both branches so the email's existence stays opaque.
-    // Captureless so it remains safe to copy into async lambdas.
-    auto okResp = []() {
-        Json::Value ret;
-        ret["message"] = "If an account exists with that email, a password reset link has been sent.";
-        return HttpResponse::newHttpJsonResponse(ret);
-    };
+    // Answered before anything is looked up, so neither the body nor the time
+    // it takes says whether the address belongs to an account.
+    Json::Value ret;
+    ret["message"] = "If an account exists with that email, a password reset link has been sent.";
+    callback(HttpResponse::newHttpJsonResponse(ret));
 
-    auto dbClient = drogon::app().getDbClient();
-    Mapper<drogon_model::blog_db::Users> userMapper(dbClient);
+    workers::offload(workers::Pool::Auth, [](const HttpResponsePtr&) {},
+        [req, email] {
+        auto db = drogon::app().getDbClient();
+        const auto users = db->execSqlSync(
+            "SELECT id, username, email FROM users WHERE lower(email) = lower($1)",
+            email);
+        if (users.empty()) return;
 
-    try {
-        auto users = userMapper.findBy(
-            Criteria(CustomSql("lower(email) = lower($?)"), email));
-        if (users.empty()) {
-            callback(okResp());
-            return;
-        }
-
-        const auto& user = users[0];
-        const auto userId = static_cast<int>(user.getValueOfId());
-
+        const int userId = users[0]["id"].as<int>();
         audit_log::record(req, {"password.reset.request", userId,
                                 std::nullopt, std::nullopt, Json::objectValue});
 
-        // Invalidate any reset tokens still outstanding for this user — a fresh
-        // request supersedes earlier ones to prevent stolen-mailbox replay.
-        dbClient->execSqlAsync(
-            "DELETE FROM password_reset_tokens WHERE user_id = $1",
-            [dbClient, userId, email, username = user.getValueOfUsername(), okResp, callback]
-            (const Result&) {
-                // Plaintext goes out to the user's mailbox; the DB only
-                // stores the SHA-256 so a snapshot can't replay the
-                // token. resetPassword() rehashes the inbound token
-                // for the same reason.
-                const std::string resetToken = EmailHelper::generateToken();
-                const std::string resetTokenHash = security::sha256Hex(resetToken);
-                dbClient->execSqlAsync(
-                    "INSERT INTO password_reset_tokens (user_id, token, expires_at) "
-                    "VALUES ($1, $2, NOW() + INTERVAL '1 hour')",
-                    [email, username, resetToken, okResp, callback]
-                    (const Result&) {
-                        EmailHelper::sendPasswordResetEmail(email, username, resetToken);
-                        callback(okResp());
-                    },
-                    [okResp, callback](const DrogonDbException& e) {
-                        LOG_ERROR << "DB Error (reset insert): " << e.base().what();
-                        // Still return the masked success — never leak email
-                        // state on infra errors.
-                        callback(okResp());
-                    },
-                    userId, resetTokenHash);
-            },
-            [okResp, callback](const DrogonDbException& e) {
-                LOG_ERROR << "DB Error (reset wipe): " << e.base().what();
-                callback(okResp());
-            },
-            userId);
-    } catch (const DrogonDbException &e) {
-        LOG_ERROR << "DB Error (request reset): " << e.base().what();
-        callback(okResp());
-    }
+        // Plaintext goes out to the user's mailbox; the DB only stores the
+        // SHA-256 so a snapshot can't replay the token. resetPassword()
+        // rehashes the inbound token for the same reason.
+        const std::string token = EmailHelper::generateToken();
+        // A fresh request supersedes earlier ones, so an old mail found in a
+        // stolen mailbox no longer works.
+        db->execSqlSync("DELETE FROM password_reset_tokens WHERE user_id = $1",
+                        userId);
+        db->execSqlSync(
+            "INSERT INTO password_reset_tokens (user_id, token, expires_at) "
+            "VALUES ($1, $2, NOW() + INTERVAL '1 hour')",
+            userId, security::sha256Hex(token));
+
+        // To the address on the account, never the one that was typed. The
+        // two match under lower(), which also folds some non-ASCII letters
+        // onto ASCII ones (U+212A to "k"), so they can be different mailboxes.
+        EmailHelper::sendPasswordResetEmail(users[0]["email"].as<std::string>(),
+                                            users[0]["username"].as<std::string>(),
+                                            token);
+    });
 }
 
 void AuthController::resetPassword(const HttpRequestPtr &req,
@@ -846,38 +822,24 @@ void AuthController::resendVerification(const HttpRequestPtr &req,
         return;
     }
 
-    auto okResp = []() {
-        Json::Value ret;
-        ret["message"] = "If a matching unverified account exists, a verification email has been sent.";
-        return HttpResponse::newHttpJsonResponse(ret);
-    };
+    // Same shape as requestPasswordReset: answer first, then look.
+    Json::Value ret;
+    ret["message"] = "If a matching unverified account exists, a verification email has been sent.";
+    callback(HttpResponse::newHttpJsonResponse(ret));
 
-    workers::offload(workers::Pool::Auth, callback,
-        [callback, email, okResp] {
-        auto dbClient = drogon::app().getDbClient();
-        Mapper<drogon_model::blog_db::Users> mapper(dbClient);
-
-        try {
-            auto users = mapper.findBy(
-                Criteria(CustomSql("lower(email) = lower($?)"), email));
-
-            if (users.empty() || users[0].getValueOfEmailVerified() == 1) {
-                callback(okResp());
-                return;
-            }
-
-            auto user = users[0];
-            const std::string verificationToken = EmailHelper::generateToken();
-            user.setEmailVerificationToken(security::sha256Hex(verificationToken));
-            user.setEmailVerificationExpires(trantor::Date::now().after(24 * 3600));
-            mapper.update(user);
-
-            EmailHelper::sendVerificationEmail(email, user.getValueOfUsername(),
-                                               verificationToken);
-            callback(okResp());
-        } catch (const DrogonDbException &e) {
-            LOG_ERROR << "DB Error (resend): " << e.base().what();
-            callback(okResp());
-        }
+    workers::offload(workers::Pool::Auth, [](const HttpResponsePtr&) {},
+        [email] {
+        const std::string token = EmailHelper::generateToken();
+        const auto user = drogon::app().getDbClient()->execSqlSync(
+            "UPDATE users SET email_verification_token = $2, "
+            "       email_verification_expires = NOW() + INTERVAL '24 hours' "
+            " WHERE lower(email) = lower($1) AND email_verified = 0 "
+            "   AND deleted_at IS NULL "
+            "RETURNING username, email",
+            email, security::sha256Hex(token));
+        if (user.empty()) return;
+        EmailHelper::sendVerificationEmail(user[0]["email"].as<std::string>(),
+                                           user[0]["username"].as<std::string>(),
+                                           token);
     });
 }

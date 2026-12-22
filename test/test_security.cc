@@ -2,6 +2,8 @@
 #include <drogon/drogon_test.h>
 #include <drogon/HttpClient.h>
 
+#include "SyncClient.h"
+
 #include "../helpers/Security.h"
 
 #include <chrono>
@@ -497,4 +499,29 @@ DROGON_TEST(Security_WritesOnPublicRoutesCannotBeStored)
             CHECK(resp->getHeader("Vary").find("Cookie") != std::string::npos);
         });
     }
+}
+
+// The answer is sent before the lookup, so it cannot depend on it. The token
+// then has to appear on its own.
+DROGON_TEST(Security_ResetRequestAnswersTheSameForKnownAndUnknown)
+{
+    test_support::SyncClient c;
+    REQUIRE(c.signUp("rq_" + test_support::unique()));
+    Json::Value known, unknown;
+    known["email"]   = c.username + "@example.test";
+    unknown["email"] = "nobody-" + c.username + "@example.test";
+    const auto a = c.post("/auth/request-reset", known);
+    const auto b = c.post("/auth/request-reset", unknown);
+    CHECK(a->getStatusCode() == k200OK);
+    CHECK(b->getStatusCode() == k200OK);
+    CHECK(std::string(a->getBody()) == std::string(b->getBody()));
+
+    auto db = drogon::app().getDbClient();
+    bool issued = false;
+    for (int i = 0; i < 100 && !issued; ++i) {
+        issued = !db->execSqlSync(
+            "SELECT 1 FROM password_reset_tokens WHERE user_id = $1", c.id).empty();
+        if (!issued) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    CHECK(issued);
 }
