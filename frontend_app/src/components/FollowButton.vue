@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
-import { socialApi } from '@/api/social'
+import { socialApi, type FollowStats } from '@/api/social'
+import BlockButton from '@/components/BlockButton.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 
-const props = defineProps<{ userId: number }>()
+const props = defineProps<{ userId: number; username: string }>()
 
 const auth   = useAuthStore()
 const toasts = useToastStore()
 
-const stats     = ref<{ followers: number; following: number; is_following: boolean } | null>(null)
+const stats     = ref<FollowStats | null>(null)
 const busy      = ref(false)
 const isMe      = ref(false)
 
@@ -51,7 +52,7 @@ async function toggle() {
 <template>
   <div v-if="stats" class="follow">
     <button
-      v-if="auth.isAuthed && !isMe"
+      v-if="auth.isAuthed && !isMe && !stats.is_blocked"
       :class="stats.is_following ? 'ghost' : ''"
       :disabled="busy"
       :aria-pressed="stats.is_following"
@@ -68,6 +69,8 @@ async function toggle() {
       <span aria-hidden="true"> · </span>
       <strong>{{ stats.following }}</strong> following
     </p>
+    <BlockButton v-if="auth.isAuthed && !isMe" :user-id="userId" :username="username"
+                 :blocked="stats.is_blocked" @changed="load" />
   </div>
 </template>
 

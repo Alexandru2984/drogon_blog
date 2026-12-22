@@ -5,7 +5,9 @@ import { formatDateTime, isoDate as toIsoDate, parseApiDate } from '@/lib/date'
 import { ref, computed, onBeforeUnmount, onMounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { postsApi, type Post } from '@/api/posts'
-import { commentsApi, type Comment } from '@/api/comments'
+import { useI18n } from 'vue-i18n'
+import { commentsApi, type Comment, type CommentSort } from '@/api/comments'
+import MentionTextarea from '@/components/MentionTextarea.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useMessagesStore } from '@/stores/messages'
 import { useToastStore } from '@/stores/toast'
@@ -47,6 +49,7 @@ const error = ref('')
 const auth     = useAuthStore()
 const router   = useRouter()
 const toasts   = useToastStore()
+const { t } = useI18n()
 const live     = useMessagesStore()
 const { setPageMeta } = usePageMeta()
 
@@ -284,7 +287,7 @@ async function submitComment() {
     newComment.value = ''
     comments.value = await commentsApi.forPost(props.id)
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not post comment', 'error')
+    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
   } finally {
     posting.value = false
   }
@@ -314,7 +317,7 @@ async function submitReply(payload: { parentId: number; content: string }) {
     replyingTo.value = null
     comments.value = await commentsApi.forPost(props.id)
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not post reply', 'error')
+    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
   } finally {
     posting.value = false
   }
@@ -326,11 +329,29 @@ async function editComment(payload: { id: number; content: string }) {
   try {
     await commentsApi.update(payload.id, payload.content)
     comments.value = await commentsApi.forPost(props.id)
-    toasts.push('Comment updated', 'ok')
+    toasts.push(t('comments.updated'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not update comment', 'error')
+    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
   } finally {
     posting.value = false
+  }
+}
+
+const commentSort = ref<CommentSort>('oldest')
+
+async function likeComment(c: Comment) {
+  const local = comments.value.find(o => o.id === c.id)
+  if (!local) return
+  const was = !!local.liked
+  const count = local.likes ?? 0
+  local.liked = !was
+  local.likes = count + (was ? -1 : 1)
+  try {
+    Object.assign(local, await commentsApi.setLiked(c.id, !was))
+  } catch (e: any) {
+    local.liked = was
+    local.likes = count
+    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
   }
 }
 
@@ -341,9 +362,9 @@ async function removeComment(id: number) {
     const res = await commentsApi.remove(id)
     if (!res.tombstoned) removedIds.add(id)
     comments.value = await commentsApi.forPost(props.id)
-    toasts.push(res.tombstoned ? 'Comment deleted — its replies were kept' : 'Comment deleted', 'ok')
+    toasts.push(t(res.tombstoned ? 'comments.removed_kept' : 'comments.removed'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not delete comment', 'error')
+    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
   } finally {
     posting.value = false
   }
@@ -521,25 +542,30 @@ async function deletePost() {
 
     <div class="reader-return"><button type="button" class="ghost sm" @click="backToTop">↑ {{ $t('reader.top') }}</button></div>
     <section v-if="!focusMode" class="comments">
-      <h2 class="comments-heading">Comments ({{ comments.filter(c => !c.deleted).length }})</h2>
+      <div class="row tight comments-bar">
+        <h2 class="comments-heading">{{ $t('comments.heading', { n: comments.filter(c => !c.deleted).length }) }}</h2>
+        <span class="spacer"></span>
+        <template v-if="comments.length > 1">
+          <label for="comment-sort" class="visually-hidden">{{ $t('comments.sort') }}</label>
+          <select id="comment-sort" v-model="commentSort">
+            <option value="oldest">{{ $t('comments.sort_oldest') }}</option>
+            <option value="newest">{{ $t('comments.sort_newest') }}</option>
+            <option value="top">{{ $t('comments.sort_top') }}</option>
+          </select>
+        </template>
+      </div>
 
       <form v-if="auth.isAuthed" @submit.prevent="submitComment" class="card">
-        <label for="new-comment" class="visually-hidden">Write a comment</label>
-        <textarea
-          id="new-comment"
-          v-model="newComment"
-          placeholder="Write a comment…"
-          rows="3"
-          maxlength="2000"
-        ></textarea>
+        <label for="new-comment" class="visually-hidden">{{ $t('comments.write') }}</label>
+        <MentionTextarea id="new-comment" v-model="newComment" :placeholder="$t('comments.placeholder')" />
         <div class="row tight" style="margin-top: var(--sp-3);">
           <button :disabled="!newComment.trim() || posting">
-            {{ posting ? 'Posting…' : 'Post comment' }}
+            {{ $t(posting ? 'comments.posting' : 'comments.post') }}
           </button>
         </div>
       </form>
       <p v-else class="muted">
-        <router-link to="/login">Log in</router-link> to comment.
+        <router-link to="/login">{{ $t('comments.login') }}</router-link> {{ $t('comments.login_after') }}
       </p>
 
       <p v-if="commentsError" class="error" role="alert">
@@ -548,7 +574,7 @@ async function deletePost() {
       </p>
       <div v-if="!commentsError && !commentsLoading && !comments.length" class="empty-state">
         <span class="emoji" aria-hidden="true">💬</span>
-        <p>No comments yet. Be the first to say something.</p>
+        <p>{{ $t('comments.empty') }}</p>
       </div>
 
       <CommentThread
@@ -556,6 +582,8 @@ async function deletePost() {
         :can-reply="auth.isAuthed"
         :replying-to="replyingTo"
         :posting="posting"
+        :sort="commentSort"
+        @like="likeComment"
         @reply="(id) => (replyingTo = id)"
         @submit="submitReply"
         @edit="editComment"
@@ -642,5 +670,7 @@ async function deletePost() {
 .post-actions .saved { color: var(--accent); border-color: var(--accent); }
 
 .comments { margin-top: var(--sp-6); }
-.comments-heading { font-size: var(--step-1); margin: 0 0 var(--sp-4); }
+.comments-bar { margin-bottom: var(--sp-4); align-items: center; }
+.comments-heading { font-size: var(--step-1); margin: 0; }
+.comments-bar select { width: auto; }
 </style>

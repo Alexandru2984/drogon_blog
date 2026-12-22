@@ -119,6 +119,9 @@ DROGON_TEST(Community_BlockingStopsEveryWayToReachSomeone)
     CHECK(a.post("/messages", dm)->getStatusCode() == k403Forbidden);
     const auto stats = b.get("/users/" + s(a.id) + "/follow-stats")->getJsonObject();
     CHECK((*stats)["followers"].asInt() == 0);
+    CHECK(!(*stats)["is_blocked"].asBool());   // b is not told who blocked them
+    CHECK((*a.get("/users/" + s(b.id) + "/follow-stats")->getJsonObject())
+              ["is_blocked"].asBool());
     // A like on the post still counts, but it does not reach the author.
     b.post("/posts/" + s(post) + "/like");
     CHECK(notified(a.id, "like") == 0);

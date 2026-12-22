@@ -1,5 +1,7 @@
 import { api } from './client'
 
+export type CommentSort = 'oldest' | 'newest' | 'top'
+
 export interface Comment {
   id: number
   post_id: number
@@ -15,6 +17,10 @@ export interface Comment {
   // A deleted comment that had replies, kept so they still have a parent.
   // It carries no author and can be neither edited nor replied to.
   deleted?: boolean
+  likes?: number
+  liked?: boolean
+  // Accounts named with @ in the text, as resolved when it was written.
+  mentions?: { id: number; username: string }[]
 }
 
 export const commentsApi = {
@@ -33,6 +39,11 @@ export const commentsApi = {
   update(commentId: number, content: string) {
     return api.put<{ comment: { id: number; content: string } }>(`/comments/${commentId}`, { content })
       .then(r => r.data.comment)
+  },
+  setLiked(commentId: number, on: boolean) {
+    const path = `/comments/${commentId}/like`
+    return (on ? api.post<{ liked: boolean; likes: number }>(path)
+               : api.delete<{ liked: boolean; likes: number }>(path)).then(r => r.data)
   },
   // `tombstoned` is true when the comment had replies: it stays in the thread
   // as "[deleted]" so they keep their parent.

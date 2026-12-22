@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { formatDateTime, isoDate as toIsoDate, parseApiDate } from '@/lib/date'
 import { computed, ref } from 'vue'
-import type { Comment } from '@/api/comments'
+import type { Comment, CommentSort } from '@/api/comments'
 import { useAuthStore } from '@/stores/auth'
 import Avatar from '@/components/Avatar.vue'
 import ReportButton from '@/components/ReportButton.vue'
+import CommentText from '@/components/CommentText.vue'
+import MentionTextarea from '@/components/MentionTextarea.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import { useI18n } from 'vue-i18n'
 
 const auth = useAuthStore()
+const { t } = useI18n()
 
 // Nesting is built here rather than sent by the server: the API returns a
 // flat list with parent_id, which keeps its ETag a function of the contents
@@ -17,6 +22,7 @@ const props = defineProps<{
   canReply: boolean
   replyingTo: number | null
   posting: boolean
+  sort: CommentSort
 }>()
 
 const emit = defineEmits<{
@@ -24,6 +30,7 @@ const emit = defineEmits<{
   (e: 'submit', payload: { parentId: number; content: string }): void
   (e: 'edit', payload: { id: number; content: string }): void
   (e: 'remove', id: number): void
+  (e: 'like', comment: Comment): void
 }>()
 
 interface Node extends Comment {
@@ -50,6 +57,10 @@ const tree = computed<Node[]>(() => {
       roots.push(node)
     }
   }
+  // Only the top level is reordered. Replies stay in the order they were
+  // written, because that is the order in which they make sense.
+  if (props.sort === 'newest') roots.reverse()
+  else if (props.sort === 'top') roots.sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0) || a.id - b.id)
   return roots
 })
 
@@ -98,8 +109,8 @@ function saveEdit(id: number) {
 function remove(c: Comment) {
   const hasReplies = props.comments.some(o => o.parent_id === c.id)
   const msg = hasReplies
-    ? 'Delete this comment? It has replies, so it will stay in the thread as "deleted".'
-    : 'Delete this comment?'
+    ? t('comments.confirm_delete_replies')
+    : t('comments.confirm_delete')
   if (confirm(msg)) emit('remove', c.id)
 }
 
@@ -134,63 +145,72 @@ function iso(s: string) { return toIsoDate(s) }
           :to="{ name: 'profile', params: { id: c.author.id } }"
           class="comment-author meta-link"
         >{{ c.author.username }}</router-link>
-        <span v-else class="muted">{{ c.deleted ? 'deleted' : 'unknown' }}</span>
+        <span v-else class="muted">{{ $t(c.deleted ? 'comments.deleted_author' : 'comments.unknown_author') }}</span>
         <time v-if="iso(c.created_at)" :datetime="iso(c.created_at)" class="muted">
           {{ when(c.created_at) }}
         </time>
         <span v-if="isEdited(c)" class="faint comment-edited" :title="when(c.updated_at!)">
-          (edited)
+          ({{ $t('comments.edited') }})
         </span>
         <span class="spacer"></span>
-        <a :href="`#comment-${c.id}`" class="faint comment-anchor" :aria-label="`Link to comment ${c.id}`">#</a>
+        <a :href="`#comment-${c.id}`" class="faint comment-anchor" :aria-label="$t('comments.link', { id: c.id })">#</a>
       </header>
 
-      <p v-if="c.deleted" class="muted comment-body comment-deleted">This comment was deleted.</p>
+      <p v-if="c.deleted" class="muted comment-body comment-deleted">{{ $t('comments.deleted') }}</p>
       <form v-else-if="editingId === c.id" class="reply-form" @submit.prevent="saveEdit(c.id)">
-        <label :for="`edit-${c.id}`" class="visually-hidden">Edit your comment</label>
-        <textarea :id="`edit-${c.id}`" v-model="editDraft" rows="3" maxlength="2000"></textarea>
+        <label :for="`edit-${c.id}`" class="visually-hidden">{{ $t('comments.edit_label') }}</label>
+        <MentionTextarea :id="`edit-${c.id}`" v-model="editDraft" />
         <div class="row tight" style="margin-top: var(--sp-2);">
           <button class="sm" :disabled="!editDraft.trim() || posting">
-            {{ posting ? 'Saving…' : 'Save' }}
+            {{ posting ? $t('comments.saving') : $t('common.save') }}
           </button>
-          <button type="button" class="quiet sm" @click="editingId = null">Cancel</button>
+          <button type="button" class="quiet sm" @click="editingId = null">{{ $t('common.cancel') }}</button>
         </div>
       </form>
-      <p v-else class="post-content comment-body">{{ c.content }}</p>
+      <CommentText v-else :comment="c" />
 
-      <div v-if="auth.isAuthed && !c.deleted && editingId !== c.id" class="row tight comment-actions">
+      <div v-if="!c.deleted && editingId !== c.id" class="row tight comment-actions">
+        <button
+          type="button"
+          class="quiet sm comment-like"
+          :class="{ liked: c.liked }"
+          :disabled="!auth.isAuthed"
+          :aria-pressed="!!c.liked"
+          :aria-label="`${$t(c.liked ? 'comments.unlike' : 'comments.like')}, ${$t('comments.like_count', { n: c.likes ?? 0 }, c.likes ?? 0)}`"
+          @click="emit('like', c)"
+        ><AppIcon :name="c.liked ? 'heart-filled' : 'heart'" /> {{ c.likes || '' }}</button>
+        <template v-if="auth.isAuthed">
         <button
           v-if="canReply && replyingTo !== c.id"
           class="quiet sm"
           @click="startReply(c.id)"
-        >Reply</button>
+        >{{ $t('comments.reply') }}</button>
         <template v-if="isMine(c)">
-          <button class="quiet sm" :disabled="posting" @click="startEdit(c)">Edit</button>
-          <button class="quiet sm danger-text" :disabled="posting" @click="remove(c)">Delete</button>
+          <button class="quiet sm" :disabled="posting" @click="startEdit(c)">{{ $t('comments.edit') }}</button>
+          <button class="quiet sm danger-text" :disabled="posting" @click="remove(c)">{{ $t('common.delete') }}</button>
         </template>
         <ReportButton
           v-else-if="c.author"
           target-type="comment"
           :target-id="c.id"
         />
+        </template>
       </div>
 
       <form v-if="replyingTo === c.id" class="reply-form" @submit.prevent="send(c.id)">
         <label :for="`reply-${c.id}`" class="visually-hidden">
-          Reply to {{ c.author?.username ?? 'this comment' }}
+          {{ $t('comments.reply_to', { name: c.author?.username ?? $t('comments.unknown_author') }) }}
         </label>
-        <textarea
+        <MentionTextarea
           :id="`reply-${c.id}`"
           v-model="draft"
-          rows="3"
-          maxlength="2000"
-          placeholder="Write a reply…"
-        ></textarea>
+          :placeholder="$t('comments.reply_placeholder')"
+        />
         <div class="row tight" style="margin-top: var(--sp-2);">
           <button class="sm" :disabled="!draft.trim() || posting">
-            {{ posting ? 'Posting…' : 'Reply' }}
+            {{ $t(posting ? 'comments.posting' : 'comments.reply') }}
           </button>
-          <button type="button" class="quiet sm" @click="emit('reply', null)">Cancel</button>
+          <button type="button" class="quiet sm" @click="emit('reply', null)">{{ $t('common.cancel') }}</button>
         </div>
       </form>
     </article>
@@ -218,6 +238,9 @@ function iso(s: string) { return toIsoDate(s) }
 .comment-anchor:hover { color: var(--accent); }
 .comment-body { margin: 0 0 var(--sp-2); }
 .comment-actions { flex-wrap: wrap; }
+.comment-like { display: inline-flex; align-items: center; gap: .3rem; font-variant-numeric: tabular-nums; }
+.comment-like.liked { color: var(--accent); }
+.comment-like:disabled { opacity: 1; cursor: default; }
 
 .reply-form { margin-top: var(--sp-3); }
 .reply-form textarea { min-height: 5rem; }

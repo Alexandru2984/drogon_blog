@@ -5,7 +5,11 @@ import { storeToRefs } from 'pinia'
 import { useNotificationsStore } from '@/stores/notifications'
 import type { AppNotification } from '@/api/social'
 import Avatar from '@/components/Avatar.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import NotificationSettings from '@/components/NotificationSettings.vue'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const store = useNotificationsStore()
 const { items, unread, loading, loadingMore, nextCursor } = storeToRefs(store)
 
@@ -13,27 +17,17 @@ onMounted(() => store.load())
 
 const hasUnread = computed(() => unread.value > 0)
 
+const known: AppNotification['kind'][] =
+  ['comment', 'reply', 'follow', 'new_post', 'like', 'mention', 'comment_like']
+
 function summary(n: AppNotification): string {
-  const who = n.actor?.username ?? 'Someone'
-  switch (n.kind) {
-    case 'comment':  return `${who} commented on your post`
-    case 'reply':    return `${who} replied to your comment`
-    case 'follow':   return `${who} followed you`
-    case 'new_post': return `${who} published a new post`
-    case 'like':     return `${who} liked your post`
-    default:         return `${who} did something`
-  }
+  const who = n.actor?.username ?? t('notifications.someone')
+  return t(`notifications.${known.includes(n.kind) ? n.kind : 'other'}`, { who })
 }
 
-function icon(kind: AppNotification['kind']): string {
-  switch (kind) {
-    case 'comment':  return '💬'
-    case 'reply':    return '↩️'
-    case 'follow':   return '👤'
-    case 'new_post': return '📝'
-    case 'like':     return '♥'
-    default:         return '•'
-  }
+const icons: Record<AppNotification['kind'], 'message' | 'user' | 'write' | 'heart'> = {
+  comment: 'message', reply: 'message', mention: 'message',
+  follow: 'user', new_post: 'write', like: 'heart', comment_like: 'heart',
 }
 
 function target(n: AppNotification) {
@@ -41,7 +35,7 @@ function target(n: AppNotification) {
     return { name: 'profile', params: { id: n.actor.id } }
   }
   if (n.post_id) {
-    const hash = (n.kind === 'comment' || n.kind === 'reply') && n.comment_id
+    const hash = n.comment_id
       ? `#comment-${n.comment_id}`
       : undefined
     return { name: 'post', params: { id: n.post_id }, ...(hash ? { hash } : {}) }
@@ -58,12 +52,14 @@ function iso(s: string) { return toIsoDate(s) }
     <h1 class="page-title" style="margin: 0;">{{ $t('nav.notifications') }}</h1>
     <span class="spacer"></span>
     <button v-if="hasUnread" class="ghost sm" @click="store.markAllRead()">
-      Mark all read
+      {{ $t('notifications.mark_all') }}
     </button>
   </header>
 
+  <NotificationSettings />
+
   <template v-if="loading && !items.length">
-    <p class="visually-hidden" role="status">Loading notifications…</p>
+    <p class="visually-hidden" role="status">{{ $t('common.loading') }}</p>
     <div v-for="n in 3" :key="n" class="card notif" aria-hidden="true">
       <span class="avatar sm skeleton"></span>
       <div style="flex: 1;">
@@ -74,8 +70,8 @@ function iso(s: string) { return toIsoDate(s) }
   </template>
 
   <div v-else-if="!items.length" class="empty-state">
-    <span class="emoji" aria-hidden="true">🔔</span>
-    <p>Nothing yet. Replies, follows and likes show up here.</p>
+    <AppIcon name="bell" class="empty-icon" />
+    <p>{{ $t('notifications.empty') }}</p>
   </div>
 
   <template v-else>
@@ -89,13 +85,13 @@ function iso(s: string) { return toIsoDate(s) }
         >
           <span class="notif-avatar-wrap">
             <Avatar size="sm" :image-url="n.actor?.profile_image" :username="n.actor?.username" />
-            <span class="notif-icon-badge" aria-hidden="true">{{ icon(n.kind) }}</span>
+            <span class="notif-icon-badge" aria-hidden="true"><AppIcon :name="icons[n.kind] ?? 'bell'" /></span>
           </span>
           <span class="notif-body">
             <span class="notif-summary">
               {{ summary(n) }}
               <span v-if="!n.read" class="notif-dot" aria-hidden="true"></span>
-              <span v-if="!n.read" class="visually-hidden">(unread)</span>
+              <span v-if="!n.read" class="visually-hidden">({{ $t('notifications.unread') }})</span>
             </span>
             <span v-if="n.post_title" class="notif-target">{{ n.post_title }}</span>
             <span v-if="n.comment_preview" class="notif-preview">{{ n.comment_preview }}</span>
@@ -146,8 +142,10 @@ function iso(s: string) { return toIsoDate(s) }
   background: var(--bg-elev);
   border: 1px solid var(--border-soft);
   border-radius: 999px;
-  padding: 0.12rem;
+  padding: 0.18rem;
+  display: inline-flex;
 }
+.empty-icon { width: 2rem; height: 2rem; color: var(--text-faint); }
 
 .notif-body { display: flex; flex-direction: column; gap: 0.15em; min-width: 0; }
 .notif-summary { font-weight: 550; }

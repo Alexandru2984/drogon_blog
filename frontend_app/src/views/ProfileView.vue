@@ -232,7 +232,7 @@ async function resendVerification() {
     </div>
 
     <div class="card row profile-bar">
-      <FollowButton :user-id="id" />
+      <FollowButton :user-id="id" :username="user.username" />
       <ReportButton v-if="!isMe && auth.isAuthed" target-type="user" :target-id="id" />
     </div>
 

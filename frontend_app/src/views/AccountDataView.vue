@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BlockedUsers from '@/components/BlockedUsers.vue'
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { accountApi } from '@/api/account'
@@ -124,6 +125,8 @@ async function doDelete() {
       </div>
     </form>
   </section>
+
+  <BlockedUsers />
 
   <section class="card destructive" aria-labelledby="delete-heading">
     <h2 id="delete-heading" class="section-title">Delete this account</h2>

@@ -316,12 +316,15 @@ void SocialController::followStats(const HttpRequestPtr &req,
         "SELECT (SELECT count(*) FROM follows WHERE followee_id = $1) AS followers, "
         "       (SELECT count(*) FROM follows WHERE follower_id = $1) AS following, "
         "       EXISTS (SELECT 1 FROM follows "
-        "                WHERE follower_id = $2::int AND followee_id = $1) AS is_following",
+        "                WHERE follower_id = $2::int AND followee_id = $1) AS is_following, "
+        "       EXISTS (SELECT 1 FROM user_blocks "
+        "                WHERE blocker_id = $2::int AND blocked_id = $1) AS is_blocked",
         [callback](const Result& r) {
             Json::Value ret;
             ret["followers"]    = r[0]["followers"].as<int64_t>();
             ret["following"]    = r[0]["following"].as<int64_t>();
             ret["is_following"] = r[0]["is_following"].as<bool>();
+            ret["is_blocked"]   = r[0]["is_blocked"].as<bool>();
             auto resp = HttpResponse::newHttpJsonResponse(ret);
             // is_following varies per viewer, so a shared cache must not
             // hand one reader another reader's answer.

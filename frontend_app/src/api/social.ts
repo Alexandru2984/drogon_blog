@@ -1,7 +1,7 @@
 import { api } from './client'
 import type { Post } from './posts'
 
-export type NotificationKind = 'comment' | 'reply' | 'follow' | 'new_post' | 'like'
+export type NotificationKind = 'comment' | 'reply' | 'follow' | 'new_post' | 'like' | 'mention' | 'comment_like'
 
 export interface NotificationActor {
   id: number
@@ -27,7 +27,10 @@ export interface FollowStats {
   followers: number
   following: number
   is_following: boolean
+  is_blocked: boolean
 }
+
+export type NotificationPrefs = Record<NotificationKind, boolean>
 
 export const socialApi = {
   // ---- bookmarks ----
@@ -63,7 +66,23 @@ export const socialApi = {
     return api.get<{ posts: Post[]; next_cursor?: number | null }>('/feed/following', { params }).then(r => r.data)
   },
 
+  // ---- blocking ----
+  setBlocked(userId: number, on: boolean) {
+    return (on ? api.post(`/users/${userId}/block`) : api.delete(`/users/${userId}/block`))
+      .then(() => undefined)
+  },
+  blocks() {
+    return api.get<{ users: NotificationActor[] }>('/account/blocks').then(r => r.data.users)
+  },
+
   // ---- notifications ----
+  notificationPrefs() {
+    return api.get<{ prefs: NotificationPrefs }>('/account/notification-prefs').then(r => r.data.prefs)
+  },
+  saveNotificationPrefs(prefs: Partial<NotificationPrefs>) {
+    return api.put<{ prefs: NotificationPrefs }>('/account/notification-prefs', { prefs })
+      .then(r => r.data.prefs)
+  },
   notifications(before?: number, limit = 50) {
     const params: Record<string, string> = { limit: String(limit) }
     if (before) params.before = String(before)
