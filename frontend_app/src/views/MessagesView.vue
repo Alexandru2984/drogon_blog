@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import Avatar from '@/components/Avatar.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import { formattingLocale } from '@/i18n'
 import { formatDateTime, isoDate as toIsoDate, parseApiDate } from '@/lib/date'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -14,6 +18,7 @@ const messages = useMessagesStore()
 const toasts   = useToastStore()
 const route    = useRoute()
 const router   = useRouter()
+const { t } = useI18n()
 
 const draft        = ref('')
 const listRef      = ref<HTMLElement | null>(null)
@@ -64,20 +69,20 @@ function dayLabel(d: Date) {
   const today = new Date()
   const y = new Date(); y.setDate(today.getDate() - 1)
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString()
-  if (same(d, today)) return 'Today'
-  if (same(d, y)) return 'Yesterday'
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
+  if (same(d, today)) return t('msg.today')
+  if (same(d, y)) return t('msg.yesterday')
+  return d.toLocaleDateString(formattingLocale(), { weekday: 'short', month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
 }
 function timeOnly(s: string) {
   const d = parseApiDate(s)
-  return d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''
+  return d ? d.toLocaleTimeString(formattingLocale(), { hour: '2-digit', minute: '2-digit' }) : ''
 }
 function previewTime(s?: string) {
   const d = parseApiDate(s)
   if (!d) return ''
   return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    ? d.toLocaleTimeString(formattingLocale(), { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString(formattingLocale(), { month: 'short', day: 'numeric' })
 }
 
 function pickPeer(peerId: number) {
@@ -118,7 +123,7 @@ async function sendDraft() {
     scrollToBottom(true)
   } catch (e: any) {
     draft.value = text // give the text back rather than losing it
-    toasts.push(e?.response?.data?.error ?? 'Message not sent', 'error')
+    toasts.push(errorText(e, t('msg.not_sent')), 'error')
   } finally {
     sending.value = false
     composerRef.value?.focus()
@@ -127,18 +132,18 @@ async function sendDraft() {
 
 async function unsend(m: MessageRow) {
   if (!selectedId.value) return
-  if (!confirm('Delete this message for everyone?')) return
+  if (!confirm(t('msg.confirm'))) return
   try {
     await messages.removeMessage(selectedId.value, m.id)
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not delete message', 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   }
 }
 
 async function copyMessage(m: MessageRow) {
   try {
     await navigator.clipboard.writeText(m.content)
-    toasts.push('Copied', 'ok')
+    toasts.push(t('msg.copied'), 'ok')
   } catch { /* clipboard blocked: ignore */ }
 }
 
@@ -166,7 +171,7 @@ async function loadOlder() {
     // Keep the message the reader was looking at in place.
     if (el) el.scrollTop = el.scrollHeight - prevHeight + el.scrollTop
   } catch {
-    toasts.push('Could not load older messages', 'error')
+    toasts.push(t('common.error_generic'), 'error')
   } finally {
     loadingOlder.value = false
   }
@@ -178,7 +183,7 @@ async function openSelected(id: number) {
   } catch (e: any) {
     const status = e?.response?.status
     if (status === 404) {
-      toasts.push('That user does not exist', 'error')
+      toasts.push(t('msg.no_user'), 'error')
       backToList()
       return
     }
@@ -187,7 +192,7 @@ async function openSelected(id: number) {
       const u = await usersApi.get(id)
       messages.upsertPeer({ id: u.id, username: u.username, profile_image: u.profile_image, online: u.online })
     } catch {
-      toasts.push('That user does not exist', 'error')
+      toasts.push(t('msg.no_user'), 'error')
       backToList()
       return
     }
@@ -277,45 +282,44 @@ function isoTime(s: string) { return toIsoDate(s) }
 
 <template>
   <div v-if="!auth.isAuthed" class="empty-state">
-    <span class="emoji" aria-hidden="true">✉️</span>
-    <p>Sign in to read and send messages.</p>
-    <router-link to="/login" class="btn">Log in</router-link>
+    <p>{{ $t('msg.sign_in') }}</p>
+    <router-link to="/login" class="btn">{{ $t('common.log_in') }}</router-link>
   </div>
 
   <div v-else class="messages-layout" :class="{ 'has-selection': selectedId != null }">
-    <aside class="card mlist" aria-label="Conversations">
+    <aside class="card mlist" :aria-label="$t('msg.conversations')">
       <header class="row tight mlist-head">
-        <h1 class="mlist-title">Messages</h1>
+        <h1 class="mlist-title">{{ $t('nav.messages') }}</h1>
         <span class="spacer"></span>
         <span class="conn" :class="{ live: messages.connected }">
           <span aria-hidden="true">{{ messages.connected ? '●' : '○' }}</span>
-          {{ messages.connected ? 'Live' : messages.liveUnavailable ? 'Offline' : 'Connecting…' }}
+          {{ $t(messages.connected ? 'msg.live' : messages.liveUnavailable ? 'msg.offline' : 'msg.connecting') }}
         </span>
         <button v-if="messages.liveUnavailable" type="button" class="quiet sm" @click="messages.retryLive()">
-          Retry
+          {{ $t('feed.retry') }}
         </button>
       </header>
 
       <div class="row tight mlist-tools">
-        <label for="conv-filter" class="visually-hidden">Filter conversations</label>
-        <input id="conv-filter" v-model="filter" type="search" placeholder="Filter…" autocomplete="off" />
+        <label for="conv-filter" class="visually-hidden">{{ $t('msg.filter_label') }}</label>
+        <input id="conv-filter" v-model="filter" type="search" :placeholder="$t('msg.filter')" autocomplete="off" />
         <button type="button" class="sm new-msg" :aria-expanded="showPicker" aria-controls="new-msg-picker"
-                @click="openPicker">✏️ New message</button>
+                @click="openPicker"><AppIcon name="write" /> {{ $t('msg.new') }}</button>
       </div>
 
       <div v-if="showPicker" id="new-msg-picker" class="picker">
-        <label for="picker-q" class="visually-hidden">Search people</label>
+        <label for="picker-q" class="visually-hidden">{{ $t('msg.people') }}</label>
         <input id="picker-q" ref="pickerInput" v-model="pickerQuery" type="search"
-               placeholder="Search people by username…" autocomplete="off"
+               :placeholder="$t('msg.people_ph')" autocomplete="off"
                @keydown.esc="showPicker = false" />
-        <p v-if="pickerBusy" class="muted picker-note">Searching…</p>
-        <p v-else-if="!pickerResults.length" class="muted picker-note">No one found.</p>
+        <p v-if="pickerBusy" class="muted picker-note">{{ $t('search.busy') }}</p>
+        <p v-else-if="!pickerResults.length" class="muted picker-note">{{ $t('msg.no_one') }}</p>
         <ul v-else class="picker-list">
           <li v-for="u in pickerResults" :key="u.id">
             <button type="button" class="ghost picker-item" @click="pickPeer(u.id)">
               <span class="avatar-wrap">
                 <Avatar size="sm" :image-url="u.profile_image" :username="u.username" />
-                <span v-if="u.online" class="online-dot" title="Online"></span>
+                <span v-if="u.online" class="online-dot" :title="$t('profile.online')"></span>
               </span>
               <span class="picker-name">{{ u.username }}</span>
               <span v-if="u.bio" class="muted picker-bio">{{ u.bio }}</span>
@@ -335,7 +339,7 @@ function isoTime(s: string) { return toIsoDate(s) }
       </div>
 
       <div v-else-if="!conversationList.length" class="empty-state mlist-empty">
-        <p>{{ filter ? 'No conversation matches.' : 'No conversations yet. Start one with “New message”.' }}</p>
+        <p>{{ $t(filter ? 'msg.no_match' : 'msg.none') }}</p>
       </div>
 
       <button
@@ -348,17 +352,17 @@ function isoTime(s: string) { return toIsoDate(s) }
       >
         <span class="avatar-wrap">
           <Avatar :image-url="c.peer.profile_image" :username="c.peer.username" />
-          <span v-if="c.peer.online" class="online-dot" title="Online"></span>
+          <span v-if="c.peer.online" class="online-dot" :title="$t('profile.online')"></span>
         </span>
         <span class="mlist-meta">
           <span class="mlist-name">
-            <span class="mlist-username">{{ c.peer.username ?? `User #${c.peer.id}` }}</span>
+            <span class="mlist-username">{{ c.peer.username ?? `#${c.peer.id}` }}</span>
             <span class="spacer"></span>
             <time v-if="c.last" class="mlist-when faint">{{ previewTime(c.last.created_at) }}</time>
           </span>
           <span class="mlist-preview-row">
             <span class="mlist-preview muted">
-              <template v-if="c.last && c.last.sender_id === auth.user!.id">You: </template>{{ c.last?.content ?? 'No messages yet' }}
+              <template v-if="c.last && c.last.sender_id === auth.user!.id">{{ $t('msg.you') }} </template>{{ c.last?.content ?? $t('msg.no_messages') }}
             </span>
             <span v-if="c.unread" class="badge accent">{{ c.unread }}</span>
           </span>
@@ -366,11 +370,11 @@ function isoTime(s: string) { return toIsoDate(s) }
       </button>
     </aside>
 
-    <section class="card mchat" aria-label="Conversation">
+    <section class="card mchat" :aria-label="$t('msg.conversation')">
       <template v-if="activeConversation">
         <header class="row tight mchat-head">
           <button class="quiet sm mchat-back" @click="backToList">
-            <span aria-hidden="true">←</span> Back
+            <span aria-hidden="true">←</span> {{ $t('msg.back') }}
           </button>
           <router-link :to="{ name: 'profile', params: { id: activeConversation.peer.id } }" class="mchat-peer-link">
             <span class="avatar-wrap">
@@ -378,8 +382,8 @@ function isoTime(s: string) { return toIsoDate(s) }
               <span v-if="activeConversation.peer.online" class="online-dot"></span>
             </span>
             <span class="mchat-peer-text">
-              <strong class="mchat-peer">{{ activeConversation.peer.username ?? `User #${activeConversation.peer.id}` }}</strong>
-              <span class="faint mchat-status">{{ activeConversation.peer.online ? 'Online' : 'Offline' }}</span>
+              <strong class="mchat-peer">{{ activeConversation.peer.username ?? `#${activeConversation.peer.id}` }}</strong>
+              <span class="faint mchat-status">{{ $t(activeConversation.peer.online ? 'profile.online' : 'msg.peer_offline') }}</span>
             </span>
           </router-link>
         </header>
@@ -387,11 +391,11 @@ function isoTime(s: string) { return toIsoDate(s) }
         <div ref="listRef" class="mchat-list" role="log" aria-live="polite" @scroll.passive="onListScroll">
           <div v-if="activeConversation.nextCursor" class="older">
             <button type="button" class="quiet sm" :disabled="loadingOlder" @click="loadOlder">
-              {{ loadingOlder ? 'Loading…' : 'Load older messages' }}
+              {{ $t(loadingOlder ? 'common.loading' : 'msg.older') }}
             </button>
           </div>
           <p v-if="!activeConversation.messages.length" class="muted mchat-empty">
-            Say hi 👋 — this is the start of your conversation.
+            {{ $t('msg.start') }}
           </p>
           <template v-for="g in grouped" :key="g.day">
             <div class="day-sep" role="separator"><span>{{ g.day }}</span></div>
@@ -406,41 +410,40 @@ function isoTime(s: string) { return toIsoDate(s) }
                 <time v-if="isoTime(m.created_at)" :datetime="isoTime(m.created_at)"
                       :title="fmtTime(m.created_at)" class="mbubble-time">{{ timeOnly(m.created_at) }}</time>
                 <span v-if="m.sender_id === auth.user!.id" class="receipt"
-                      :title="m.is_read ? 'Read' : 'Sent'" :aria-label="m.is_read ? 'Read' : 'Sent'">
+                      :title="$t(m.is_read ? 'msg.read' : 'msg.sent')" :aria-label="$t(m.is_read ? 'msg.read' : 'msg.sent')">
                   {{ m.is_read ? '✓✓' : '✓' }}
                 </span>
               </div>
               <div class="mbubble-actions">
-                <button type="button" class="mb-act" title="Copy" aria-label="Copy message" @click="copyMessage(m)">⧉</button>
+                <button type="button" class="mb-act" :title="$t('post.copy')" :aria-label="$t('msg.copy')" @click="copyMessage(m)">⧉</button>
                 <button v-if="m.sender_id === auth.user!.id" type="button" class="mb-act"
-                        title="Delete for everyone" aria-label="Delete message" @click="unsend(m)">🗑</button>
+                        :title="$t('msg.delete_all')" :aria-label="$t('msg.delete')" @click="unsend(m)"><AppIcon name="close" /></button>
               </div>
             </div>
           </template>
         </div>
 
         <form class="mchat-input" @submit.prevent="sendDraft">
-          <label for="msg-draft" class="visually-hidden">Write a message</label>
+          <label for="msg-draft" class="visually-hidden">{{ $t('msg.write') }}</label>
           <textarea
             id="msg-draft"
             ref="composerRef"
             v-model="draft"
             rows="1"
-            placeholder="Write a message…"
+            :placeholder="$t('msg.write_ph')"
             :maxlength="MAX_LEN"
             autocomplete="off"
             enterkeyhint="send"
             @keydown="onComposerKeydown"
           ></textarea>
-          <button :disabled="!draft.trim() || sending">Send</button>
+          <button :disabled="!draft.trim() || sending">{{ $t('msg.send') }}</button>
         </form>
-        <p v-if="draft.length > MAX_LEN - 200" class="faint char-left">{{ MAX_LEN - draft.length }} characters left</p>
+        <p v-if="draft.length > MAX_LEN - 200" class="faint char-left">{{ $t('msg.left', { n: MAX_LEN - draft.length }) }}</p>
       </template>
 
       <div v-else class="empty-state">
-        <span class="emoji" aria-hidden="true">💬</span>
-        <p>Pick a conversation, or start a new one.</p>
-        <button type="button" @click="openPicker">✏️ New message</button>
+        <p>{{ $t('msg.pick') }}</p>
+        <button type="button" @click="openPicker"><AppIcon name="write" /> {{ $t('msg.new') }}</button>
       </div>
     </section>
   </div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -13,6 +15,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 const toasts = useToastStore()
+const { t } = useI18n()
 
 // Reject anything that could navigate off the current origin. Protocol-relative
 // URLs (`//evil.example`) and absolute URLs both fall through to '/'.
@@ -34,10 +37,10 @@ async function submit() {
       router.push({ path: '/login/2fa', query: { next } })
       return
     }
-    toasts.push(`Welcome back, ${auth.user!.username}`, 'ok')
+    toasts.push(t('auth.welcome', { name: auth.user!.username }), 'ok')
     router.push(safeNext(route.query.next))
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Login failed'
+    error.value = errorText(e, t('auth.login_failed'))
   } finally {
     loading.value = false
   }

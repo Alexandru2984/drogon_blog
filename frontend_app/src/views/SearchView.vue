@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { postsApi, type SearchHit } from '@/api/posts'
@@ -8,6 +10,7 @@ import Avatar from '@/components/Avatar.vue'
 
 const route  = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 const input    = ref('')
 const hits     = ref<SearchHit[]>([])
@@ -33,7 +36,7 @@ async function run(query: string) {
     total.value = res.count
     lastQuery.value = query
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Search failed'
+    error.value = errorText(e, t('common.error_generic'))
   } finally {
     loading.value = false
   }
@@ -55,10 +58,10 @@ watch(q, (v) => {
 </script>
 
 <template>
-  <h1 class="page-title">Search</h1>
+  <h1 class="page-title">{{ $t('pages.search') }}</h1>
 
   <form @submit.prevent="submit" class="card" role="search">
-    <label for="search-q" class="visually-hidden">Search posts</label>
+    <label for="search-q" class="visually-hidden">{{ $t('nav.search_aria') }}</label>
     <!-- No autofocus. On a phone it opens the keyboard the instant the route
          renders, covering half the screen before the reader has decided they
          want to type — and it steals focus from the skip link. -->
@@ -66,19 +69,19 @@ watch(q, (v) => {
       id="search-q"
       v-model="input"
       type="search"
-      placeholder="Search title and content…"
+      :placeholder="$t('search.placeholder')"
       enterkeyhint="search"
     />
     <div class="row tight" style="margin-top: var(--sp-3);">
-      <button>Search</button>
+      <button>{{ $t('search.go') }}</button>
       <span v-if="lastQuery && !loading" class="muted" role="status">
-        {{ total }} result{{ total === 1 ? '' : 's' }} for “{{ lastQuery }}”
+        {{ $t('search.results', { n: total, q: lastQuery }, total) }}
       </span>
     </div>
   </form>
 
   <template v-if="loading">
-    <p class="visually-hidden" role="status">Searching…</p>
+    <p class="visually-hidden" role="status">{{ $t('search.busy') }}</p>
     <article v-for="n in 3" :key="n" class="card hit-skeleton" aria-hidden="true">
       <div class="row tight">
         <span class="avatar sm skeleton"></span>
@@ -90,18 +93,15 @@ watch(q, (v) => {
   </template>
 
   <div v-else-if="error" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">⚠️</span>
     <p class="error">{{ error }}</p>
   </div>
 
   <div v-else-if="q && !hits.length" class="empty-state">
-    <span class="emoji" aria-hidden="true">🔍</span>
-    <p>Nothing matched “{{ q }}”. Try fewer or more general words.</p>
+    <p>{{ $t('search.none', { q }) }}</p>
   </div>
 
   <div v-else-if="!q" class="empty-state">
-    <span class="emoji" aria-hidden="true">✨</span>
-    <p>Type something above to search every post.</p>
+    <p>{{ $t('search.start') }}</p>
   </div>
 
   <article v-for="h in hits" :key="h.id" class="card hit">
@@ -121,7 +121,6 @@ watch(q, (v) => {
           <time v-if="isoDate(h.created_at)" :datetime="isoDate(h.created_at)">
             {{ formatDate(h.created_at) }}
           </time>
-          · rank {{ h.rank.toFixed(3) }}
         </span>
       </div>
     </header>
@@ -136,7 +135,7 @@ watch(q, (v) => {
     <p class="post-content snippet" v-html="sanitizeHtml(h.snippet)"></p>
 
     <router-link :to="{ name: 'post', params: { id: h.id } }" class="link-action">
-      Open <span aria-hidden="true">→</span>
+      {{ $t('journal.read_article') }}
     </router-link>
   </article>
 </template>

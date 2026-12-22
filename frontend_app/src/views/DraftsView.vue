@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { formatDateTime, isoDate as toIsoDate } from '@/lib/date'
 import { ref, onMounted } from 'vue'
 import { postsApi, type Post } from '@/api/posts'
 import { useToastStore } from '@/stores/toast'
 import TagList from '@/components/TagList.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import PostMeta from '@/components/PostMeta.vue'
 
 const drafts  = ref<Post[]>([])
@@ -12,13 +15,14 @@ const error   = ref('')
 const busyId  = ref<number | null>(null)
 
 const toasts = useToastStore()
+const { t } = useI18n()
 
 async function load() {
   loading.value = true
   try {
     drafts.value = await postsApi.myDrafts()
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Could not load your drafts'
+    error.value = errorText(e, t('drafts.load_failed'))
   } finally {
     loading.value = false
   }
@@ -32,23 +36,23 @@ async function publish(p: Post) {
     // Drop it locally rather than refetching: the list is short and the
     // round trip would make the row linger visibly after the action.
     drafts.value = drafts.value.filter(d => d.id !== p.id)
-    toasts.push('Published', 'ok')
+    toasts.push(t('post.published'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not publish', 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     busyId.value = null
   }
 }
 
 async function discard(p: Post) {
-  if (!confirm(`Delete the draft “${p.title}”? This cannot be undone.`)) return
+  if (!confirm(t('drafts.confirm', { title: p.title }))) return
   busyId.value = p.id
   try {
     await postsApi.remove(p.id)
     drafts.value = drafts.value.filter(d => d.id !== p.id)
-    toasts.push('Draft deleted', 'ok')
+    toasts.push(t('drafts.deleted'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not delete', 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     busyId.value = null
   }
@@ -59,10 +63,10 @@ function iso(s: string) { return toIsoDate(s) }
 </script>
 
 <template>
-  <h1 class="page-title">Drafts</h1>
+  <h1 class="page-title">{{ $t('nav.drafts') }}</h1>
 
   <template v-if="loading">
-    <p class="visually-hidden" role="status">Loading drafts…</p>
+    <p class="visually-hidden" role="status">{{ $t('common.loading') }}</p>
     <div v-for="n in 2" :key="n" class="card" aria-hidden="true">
       <div class="skeleton line" style="height: 1.4em; width: 55%;"></div>
       <div class="skeleton line medium"></div>
@@ -70,14 +74,12 @@ function iso(s: string) { return toIsoDate(s) }
   </template>
 
   <div v-else-if="error" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">⚠️</span>
     <p class="error">{{ error }}</p>
   </div>
 
   <div v-else-if="!drafts.length" class="empty-state">
-    <span class="emoji" aria-hidden="true">📄</span>
-    <p>No drafts. Anything you save without publishing shows up here.</p>
-    <router-link :to="{ name: 'create-post' }" class="btn">Start writing</router-link>
+    <p>{{ $t('drafts.empty') }}</p>
+    <router-link :to="{ name: 'create-post' }" class="btn">{{ $t('drafts.start') }}</router-link>
   </div>
 
   <article v-for="d in drafts" :key="d.id" class="card draft">
@@ -85,7 +87,7 @@ function iso(s: string) { return toIsoDate(s) }
       <!-- A draft is only readable by its author, so linking to the post
            route is safe and is where editing will happen. -->
       <router-link :to="{ name: 'post', params: { id: d.id } }">
-        {{ d.title || 'Untitled draft' }}
+        {{ d.title || $t('drafts.untitled') }}
       </router-link>
     </h2>
 
@@ -96,23 +98,23 @@ function iso(s: string) { return toIsoDate(s) }
     <TagList :tags="d.tags" small />
 
     <p class="faint draft-when">
-      Last edited
+      {{ $t('drafts.edited') }}
       <time v-if="iso(d.updated_at)" :datetime="iso(d.updated_at)">{{ when(d.updated_at) }}</time>
     </p>
     <p v-if="d.scheduled_at" class="faint draft-when">
-      📅 Scheduled to publish
+      <AppIcon name="clock" /> {{ $t('drafts.scheduled') }}
       <time :datetime="iso(d.scheduled_at)">{{ when(d.scheduled_at) }}</time>
     </p>
 
     <div class="row tight">
       <button :disabled="busyId === d.id" @click="publish(d)">
-        {{ busyId === d.id ? 'Publishing…' : (d.scheduled_at ? 'Publish now' : 'Publish') }}
+        {{ $t(busyId === d.id ? 'post.publishing' : d.scheduled_at ? 'drafts.now' : 'post.publish') }}
       </button>
       <router-link :to="{ name: 'edit-post', params: { id: d.id } }" class="btn ghost sm">
-        ✏️ Edit
+        <AppIcon name="edit" /> {{ $t('common.edit') }}
       </router-link>
       <button class="ghost sm danger-text" :disabled="busyId === d.id" @click="discard(d)">
-        Delete
+        {{ $t('common.delete') }}
       </button>
     </div>
   </article>

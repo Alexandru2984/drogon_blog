@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -166,7 +167,7 @@ async function loadForEdit() {
   } catch (e: any) {
     loadError.value = e?.response?.status === 404
       ? t('editor.missing')
-      : (e?.response?.data?.error ?? t('editor.load_failed'))
+      : (errorText(e, t('editor.load_failed')))
   } finally {
     loadingPost.value = false
   }
@@ -299,7 +300,7 @@ async function uploadFiles(files: File[]) {
       const alt = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[[\]()\n\r]/g, '').slice(0, 80)
       insertAtCaret(`\n![${alt}](${url})\n`)
     } catch (e: any) {
-      error.value = e?.response?.data?.error ?? t('editor.image_failed')
+      error.value = errorText(e, t('editor.image_failed'))
     } finally {
       uploadingImage.value--
     }
@@ -384,7 +385,7 @@ async function runPreview() {
     if (ac.signal.aborted || e?.code === 'ERR_CANCELED') return
     previewError.value = e?.response?.status === 429
       ? t('editor.preview_paused')
-      : (e?.response?.data?.error ?? t('editor.preview_failed'))
+      : (errorText(e, t('editor.preview_failed')))
   } finally {
     if (inflight === ac) {
       inflight = null
@@ -502,8 +503,7 @@ async function save(asDraft: boolean) {
         : 'editor.done_saved'), 'ok')
     finishAndGo(nowDraft ? { name: 'drafts' } : { name: 'post', params: { id } })
   } catch (e: any) {
-    error.value = e?.response?.data?.error
-      ?? t(scheduled ? 'editor.fail_schedule' : asDraft ? 'editor.fail_save' : 'editor.fail_publish')
+    error.value = errorText(e, t(scheduled ? 'editor.fail_schedule' : asDraft ? 'editor.fail_save' : 'editor.fail_publish'))
   } finally {
     loading.value = false
     savingDraft.value = false

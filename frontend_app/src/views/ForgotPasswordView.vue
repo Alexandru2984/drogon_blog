@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { authApi } from '@/api/auth'
 
 const email = ref('')
+const { t } = useI18n()
 const loading = ref(false)
 const message = ref('')
 const isError = ref(false)
@@ -12,11 +15,11 @@ async function submit() {
   message.value = ''
   isError.value = false
   try {
-    const res = await authApi.requestReset(email.value)
-    message.value = res.message ?? 'If an account exists, a reset link has been sent.'
+    await authApi.requestReset(email.value)
+    message.value = t('auth.reset_sent')
   } catch (e: any) {
     isError.value = true
-    message.value = e?.response?.data?.error ?? 'Request failed'
+    message.value = errorText(e, t('common.error_generic'))
   } finally {
     loading.value = false
   }

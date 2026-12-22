@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import { ref, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { socialApi, type FollowStats } from '@/api/social'
@@ -44,7 +45,7 @@ async function toggle() {
   } catch (e: any) {
     stats.value.is_following = was
     stats.value.followers += was ? 1 : -1
-    toasts.push(e?.response?.data?.error ?? t('profile.follow_failed'), 'error')
+    toasts.push(errorText(e, t('profile.follow_failed')), 'error')
   } finally {
     busy.value = false
   }

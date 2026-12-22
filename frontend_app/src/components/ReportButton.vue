@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '@/components/AppIcon.vue'
@@ -37,7 +38,7 @@ async function submit() {
     })
     sent.value = true
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('report.failed'), 'error')
+    toasts.push(errorText(e, t('report.failed')), 'error')
   } finally {
     busy.value = false
   }

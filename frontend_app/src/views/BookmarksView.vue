@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { ref, onMounted } from 'vue'
 import { socialApi } from '@/api/social'
 import type { Post } from '@/api/posts'
@@ -8,12 +10,13 @@ import PostCardSkeleton from '@/components/PostCardSkeleton.vue'
 const posts   = ref<Post[]>([])
 const loading = ref(true)
 const error   = ref('')
+const { t } = useI18n()
 
 onMounted(async () => {
   try {
     posts.value = await socialApi.bookmarks()
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Could not load your bookmarks'
+    error.value = errorText(e, t('common.error_generic'))
   } finally {
     loading.value = false
   }
@@ -21,22 +24,20 @@ onMounted(async () => {
 </script>
 
 <template>
-  <h1 class="page-title">Saved</h1>
+  <h1 class="page-title">{{ $t('nav.saved') }}</h1>
 
   <template v-if="loading">
-    <p class="visually-hidden" role="status">Loading saved posts…</p>
+    <p class="visually-hidden" role="status">{{ $t('common.loading') }}</p>
     <PostCardSkeleton :count="3" />
   </template>
 
   <div v-else-if="error" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">⚠️</span>
     <p class="error">{{ error }}</p>
   </div>
 
   <div v-else-if="!posts.length" class="empty-state">
-    <span class="emoji" aria-hidden="true">🔖</span>
-    <p>Nothing saved yet. Use the bookmark button on a post to keep it here.</p>
-    <router-link to="/" class="btn ghost">Browse the feed</router-link>
+    <p>{{ $t('feed.saved_empty') }}</p>
+    <router-link to="/" class="btn ghost">{{ $t('feed.browse_latest') }}</router-link>
   </div>
 
   <PostCard v-for="p in posts" :key="p.id" :post="p" clamp />

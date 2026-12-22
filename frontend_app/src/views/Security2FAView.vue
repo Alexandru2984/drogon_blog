@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { onMounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import { twoFactorApi, webauthnRegister, type Passkey, type Status2fa }
@@ -8,6 +10,7 @@ import { useToastStore } from '@/stores/toast'
 import { formatDateTime as formatWhen, formatDateShort } from '@/lib/date'
 
 const toasts = useToastStore()
+const { t } = useI18n()
 
 const status      = ref<Status2fa | null>(null)
 const passkeys    = ref<Passkey[]>([])
@@ -52,7 +55,7 @@ async function refresh() {
   if (pk.status === 'fulfilled') passkeys.value = pk.value.credentials
   sessions.value = ses.status === 'fulfilled' ? ses.value : []
   if (s.status === 'rejected') {
-    error.value = 'Could not load two-factor status. Reload to try again.'
+    error.value = t('sec.status_failed')
   }
   pageLoading.value = false
 }
@@ -69,7 +72,7 @@ async function refreshSessions() {
 
 async function submitPasswordChange() {
   if (newPw.value !== confirmPw.value) {
-    toasts.push('New passwords do not match', 'error')
+    toasts.push(t('auth.passwords_mismatch'), 'error')
     return
   }
   pwBusy.value = true
@@ -81,13 +84,13 @@ async function submitPasswordChange() {
     // that something actually happened.
     toasts.push(
       r.revoked_sessions > 0
-        ? `Password changed — ${r.revoked_sessions} other session(s) signed out`
-        : 'Password changed',
+        ? t('sec.pw_changed_n', { n: r.revoked_sessions }, r.revoked_sessions)
+        : t('sec.pw_changed'),
       'ok',
     )
     await refreshSessions()
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not change password', 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     pwBusy.value = false
   }
@@ -97,10 +100,10 @@ async function revokeOne(sid: string) {
   sessionsBusy.value = true
   try {
     await accountApi.revokeSession(sid)
-    toasts.push('Session signed out', 'ok')
+    toasts.push(t('sec.signed_out'), 'ok')
     await refreshSessions()
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not sign out that session', 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     sessionsBusy.value = false
   }
@@ -110,10 +113,10 @@ async function revokeOthers() {
   sessionsBusy.value = true
   try {
     const r = await accountApi.revokeOtherSessions()
-    toasts.push(`${r.revoked_sessions} session(s) signed out`, 'ok')
+    toasts.push(t('sec.signed_out_n', { n: r.revoked_sessions }, r.revoked_sessions), 'ok')
     await refreshSessions()
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not sign out other sessions', 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     sessionsBusy.value = false
   }
@@ -123,27 +126,27 @@ async function revokeOthers() {
 // crude: the goal is "is this me?", not analytics. Order matters — Edge and
 // Chrome both contain "Chrome", Safari contains neither.
 function describeAgent(ua: string): string {
-  if (!ua) return 'Unknown device'
+  if (!ua) return t('sec.unknown_device')
   const browser =
     /Edg\//.test(ua)                        ? 'Edge'    :
     /OPR\/|Opera/.test(ua)                  ? 'Opera'   :
     /Firefox\//.test(ua)                    ? 'Firefox' :
     /Chrome\//.test(ua)                     ? 'Chrome'  :
     /Safari\//.test(ua)                     ? 'Safari'  :
-    /curl\//.test(ua)                       ? 'curl'    : 'Browser'
+    /curl\//.test(ua)                       ? 'curl'    : t('sec.browser')
   const os =
     /Android/.test(ua)                      ? 'Android' :
     /iPhone|iPad|iPod/.test(ua)             ? 'iOS'     :
     /Mac OS X|Macintosh/.test(ua)           ? 'macOS'   :
     /Windows/.test(ua)                      ? 'Windows' :
     /Linux/.test(ua)                        ? 'Linux'   : ''
-  return os ? `${browser} on ${os}` : browser
+  return os ? t('sec.agent', { browser, os }) : browser
 }
 
 async function startTotp() {
   error.value = ''
   if (!managementPw.value) {
-    error.value = 'Confirm your current password first'
+    error.value = t('sec.confirm_first')
     return
   }
   try {
@@ -153,7 +156,7 @@ async function startTotp() {
     setupUrl.value    = r.otpauth_url
     setupQrSrc.value  = await QRCode.toDataURL(r.otpauth_url, { margin: 1, width: 220 })
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Setup failed'
+    error.value = errorText(e, t('common.error_generic'))
   }
 }
 
@@ -166,14 +169,14 @@ async function confirmTotp() {
     setupCode.value   = ''
     await refresh()
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Invalid code'
+    error.value = errorText(e, t('sec.bad_code'))
   } finally { loading.value = false }
 }
 
 async function addPasskey() {
   error.value = ''; loading.value = true
   if (!managementPw.value) {
-    error.value = 'Confirm your current password first'
+    error.value = t('sec.confirm_first')
     loading.value = false
     return
   }
@@ -186,24 +189,24 @@ async function addPasskey() {
       newCodes.value = r.recovery_codes
     }
     await refresh()
-    toasts.push('Passkey added', 'ok')
+    toasts.push(t('sec.pk_added'), 'ok')
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? e?.message ?? 'Could not add passkey'
+    error.value = errorText(e, e?.message ?? t('common.error_generic'))
   } finally { loading.value = false }
 }
 
 async function removePasskey(id: number) {
   if (!managementPw.value) {
-    toasts.push('Confirm your current password first', 'error')
+    toasts.push(t('sec.confirm_first'), 'error')
     return
   }
-  if (!confirm('Remove this passkey? You will need another method to sign in.')) return
+  if (!confirm(t('sec.pk_confirm'))) return
   try {
     await twoFactorApi.webauthnRemove(id, managementPw.value)
     managementPw.value = ''
     await refresh()
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? 'Could not remove passkey', 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   }
 }
 
@@ -215,7 +218,7 @@ async function regenerateCodes() {
     regenPw.value = ''
     await refresh()
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Could not regenerate codes'
+    error.value = errorText(e, t('common.error_generic'))
   } finally { loading.value = false }
 }
 
@@ -226,54 +229,52 @@ async function disableAll() {
     disablePw.value = ''
     disableCode.value = ''
     await refresh()
-    toasts.push('Two-factor authentication disabled', 'ok')
+    toasts.push(t('sec.disabled_done'), 'ok')
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Could not disable 2FA'
+    error.value = errorText(e, t('common.error_generic'))
   } finally { loading.value = false }
 }
 
 function copyCodes() {
   navigator.clipboard.writeText(newCodes.value.join('\n'))
-    .then(() => toasts.push('Recovery codes copied to clipboard', 'ok'))
+    .then(() => toasts.push(t('sec.codes_copied'), 'ok'))
 }
 </script>
 
 <template>
   <div class="security-page">
-    <h1 class="page-title">Account security</h1>
+    <h1 class="page-title">{{ $t('pages.account_security') }}</h1>
 
     <!-- ------- Change password ------- -->
     <div class="card stack-card">
-      <h2 class="card-title">Change password</h2>
+      <h2 class="card-title">{{ $t('sec.change_pw') }}</h2>
       <p class="muted">
-        Changing your password signs out every other device. The one you are
-        using now stays signed in.
+        {{ $t('sec.change_pw_text') }}
       </p>
       <form @submit.prevent="submitPasswordChange">
-        <label for="cur-pw">Current password</label>
+        <label for="cur-pw">{{ $t('sec.current_pw') }}</label>
         <input id="cur-pw" v-model="currentPw" type="password"
                autocomplete="current-password" required />
 
-        <label for="new-pw">New password</label>
+        <label for="new-pw">{{ $t('auth.password_new') }}</label>
         <input id="new-pw" v-model="newPw" type="password" minlength="8"
                autocomplete="new-password" required />
 
-        <label for="conf-pw">Confirm new password</label>
+        <label for="conf-pw">{{ $t('sec.confirm_pw') }}</label>
         <input id="conf-pw" v-model="confirmPw" type="password" minlength="8"
                autocomplete="new-password" required />
 
         <button type="submit" :disabled="pwBusy" style="margin-top: var(--sp-4);">
-          {{ pwBusy ? 'Changing…' : 'Change password' }}
+          {{ $t(pwBusy ? 'common.saving' : 'sec.change_pw') }}
         </button>
       </form>
     </div>
 
     <!-- ------- Active sessions ------- -->
     <div class="card stack-card">
-      <h2 class="card-title">Where you are signed in</h2>
+      <h2 class="card-title">{{ $t('sec.where') }}</h2>
       <p class="muted">
-        Every device currently holding a session. Sign out anything you do not
-        recognise. Sessions also end whenever the server restarts.
+        {{ $t('sec.where_text') }}
       </p>
 
       <div v-if="pageLoading" aria-hidden="true">
@@ -285,22 +286,22 @@ function copyCodes() {
         </div>
       </div>
 
-      <p v-else-if="!sessions.length" class="muted">No active sessions recorded.</p>
+      <p v-else-if="!sessions.length" class="muted">{{ $t('sec.no_sessions') }}</p>
 
       <ul v-else class="session-list">
         <li v-for="s in sessions" :key="s.sid" class="session-row">
           <div class="session-meta">
             <div class="session-agent">
               <strong>{{ describeAgent(s.user_agent) }}</strong>
-              <span v-if="s.current" class="badge ok">this device</span>
+              <span v-if="s.current" class="badge ok">{{ $t('sec.this_device') }}</span>
             </div>
             <div class="muted session-where">
-              {{ s.ip || 'unknown address' }} · last active {{ formatWhen(s.last_seen_at) }}
+              {{ s.ip || $t('sec.unknown_ip') }} · {{ $t('sec.last_active', { when: formatWhen(s.last_seen_at) }) }}
             </div>
           </div>
           <button v-if="!s.current" class="ghost sm" :disabled="sessionsBusy"
                   @click="revokeOne(s.sid)">
-            Sign out
+            {{ $t('sec.sign_out') }}
           </button>
         </li>
       </ul>
@@ -308,42 +309,39 @@ function copyCodes() {
       <button v-if="sessions.length > 1" class="danger"
               :disabled="sessionsBusy" style="margin-top: var(--sp-4);"
               @click="revokeOthers">
-        Sign out everywhere else
+        {{ $t('sec.sign_out_all') }}
       </button>
     </div>
 
-    <h2 class="section-title">Two-factor authentication</h2>
+    <h2 class="section-title">{{ $t('sec.tfa') }}</h2>
     <p class="muted">
-      Strongly recommended. Without 2FA, anyone who learns your password owns your
-      account. With it, they additionally need a code from your phone or a hardware key.
+      {{ $t('sec.tfa_text') }}
     </p>
 
     <div class="card stack-card identity-check">
-      <h3>Confirm your identity</h3>
+      <h3>{{ $t('sec.identity') }}</h3>
       <p class="muted">
-        Enter your current password before adding or removing a sign-in factor.
-        It is used only for the next action and is never persisted.
+        {{ $t('sec.identity_text') }}
       </p>
-      <label for="factor-management-pw">Current password for 2FA changes</label>
+      <label for="factor-management-pw">{{ $t('sec.pw_for_2fa') }}</label>
       <input id="factor-management-pw" v-model="managementPw" type="password"
              autocomplete="current-password" maxlength="256" />
     </div>
 
     <div v-if="status" class="card stack-card">
-      <h3>Status</h3>
+      <h3>{{ $t('sec.status') }}</h3>
       <ul>
-        <li>Authenticator app (TOTP): <strong>{{ status.totp_enabled ? 'enabled' : 'disabled' }}</strong></li>
-        <li>Passkeys: <strong>{{ status.passkeys_count }}</strong></li>
-        <li>Recovery codes remaining: <strong>{{ status.recovery_codes_left }}</strong></li>
+        <li>{{ $t('auth.app') }} (TOTP): <strong>{{ $t(status.totp_enabled ? 'sec.on' : 'sec.off') }}</strong></li>
+        <li>{{ $t('sec.passkeys') }}: <strong>{{ status.passkeys_count }}</strong></li>
+        <li>{{ $t('sec.codes_left') }}: <strong>{{ status.recovery_codes_left }}</strong></li>
       </ul>
     </div>
 
     <!-- ------- New recovery codes (one-time display) ------- -->
     <div v-if="newCodes.length" class="card attention stack-card">
-      <h2 class="card-title">Save your recovery codes</h2>
+      <h2 class="card-title">{{ $t('sec.save_codes') }}</h2>
       <p class="muted">
-        Each code works <strong>once</strong> if you lose your authenticator. They will
-        not be shown again. Print them, store them in a password manager, or write them on paper.
+        {{ $t('sec.codes_text') }}
       </p>
       <!-- Was a <pre> with a hardcoded #f8f8f8 background. The text colour
            came from the theme, so in dark mode these were near-white glyphs
@@ -351,36 +349,36 @@ function copyCodes() {
            unreadable means losing the account. -->
       <pre class="code-block">{{ newCodes.join('\n') }}</pre>
       <div class="row tight">
-        <button @click="copyCodes">Copy to clipboard</button>
+        <button @click="copyCodes">{{ $t('sec.copy_codes') }}</button>
         <label class="check-inline">
-          <input type="checkbox" v-model="acceptCodes" /> I have saved them
+          <input type="checkbox" v-model="acceptCodes" /> {{ $t('sec.saved_codes') }}
         </label>
       </div>
       <button :disabled="!acceptCodes" class="ghost" @click="newCodes = []">
-        Dismiss
+        {{ $t('sec.dismiss') }}
       </button>
     </div>
 
     <!-- ------- TOTP setup ------- -->
     <div v-if="status && !status.totp_enabled" class="card stack-card">
-      <h3>Set up authenticator app</h3>
-      <p class="muted">Works with Google Authenticator, 1Password, Authy, Bitwarden, …</p>
+      <h3>{{ $t('sec.setup_app') }}</h3>
+      <p class="muted">{{ $t('sec.setup_text') }}</p>
       <button v-if="!setupSecret" :disabled="!managementPw" @click="startTotp">
-        Begin setup
+        {{ $t('sec.begin') }}
       </button>
       <div v-if="setupSecret">
-        <p>Scan with your authenticator app, or enter the secret manually:</p>
-        <img v-if="setupQrSrc" :src="setupQrSrc" alt="QR code for enrolling this account in an authenticator app"
+        <p>{{ $t('sec.scan') }}</p>
+        <img v-if="setupQrSrc" :src="setupQrSrc" :alt="$t('sec.qr')"
              class="totp-qr" />
         <!-- A 32-character base32 secret has no spaces to break at, so as
              inline <code> it ran past the card on a phone. -->
         <p class="code-block totp-secret">{{ setupSecret }}</p>
         <form @submit.prevent="confirmTotp">
-          <label for="totp-confirm">Enter the current 6-digit code to confirm</label>
+          <label for="totp-confirm">{{ $t('sec.enter_code') }}</label>
           <input id="totp-confirm" v-model="setupCode" inputmode="numeric"
                  autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required />
           <button :disabled="loading" style="margin-top: var(--sp-3);">
-            {{ loading ? 'Confirming…' : 'Confirm' }}
+            {{ $t(loading ? 'auth.verifying' : 'common.confirm') }}
           </button>
         </form>
       </div>
@@ -388,60 +386,59 @@ function copyCodes() {
 
     <!-- ------- Passkey management ------- -->
     <div class="card stack-card">
-      <h3>Passkeys</h3>
-      <p class="muted">Hardware security keys, Touch ID, Windows Hello, phone passkeys.</p>
+      <h3>{{ $t('sec.passkeys') }}</h3>
+      <p class="muted">{{ $t('sec.passkeys_text') }}</p>
       <!-- .inline-form wraps instead of shrinking: side by side the button
            was squeezed to a couple of characters at 320 px. -->
       <form @submit.prevent="addPasskey" class="inline-form">
         <div class="grow">
-          <label for="passkey-nick">Nickname (optional)</label>
+          <label for="passkey-nick">{{ $t('sec.nickname') }}</label>
           <input id="passkey-nick" v-model="passkeyNick" placeholder="MacBook Touch ID" />
         </div>
-        <button :disabled="loading || !managementPw">Add passkey</button>
+        <button :disabled="loading || !managementPw">{{ $t('sec.add_passkey') }}</button>
       </form>
       <ul v-if="passkeys.length" class="session-list" style="margin-top: var(--sp-4);">
         <li v-for="p in passkeys" :key="p.id" class="session-row">
           <div class="session-meta">
-            <strong>{{ p.nickname || 'Unnamed passkey' }}</strong>
-            <div class="muted">added {{ formatDateShort(p.created_at) }}</div>
+            <strong>{{ p.nickname || $t('sec.unnamed') }}</strong>
+            <div class="muted">{{ $t('sec.added', { when: formatDateShort(p.created_at) }) }}</div>
           </div>
           <button :disabled="!managementPw" @click="removePasskey(p.id)"
-                  class="ghost sm danger-text">Remove</button>
+                  class="ghost sm danger-text">{{ $t('common.remove') }}</button>
         </li>
       </ul>
     </div>
 
     <!-- ------- Recovery codes regen ------- -->
     <div v-if="status && (status.totp_enabled || status.passkeys_count > 0)" class="card stack-card">
-      <h3>Recovery codes</h3>
-      <p class="muted">Regenerating invalidates any previous codes.</p>
+      <h3>{{ $t('sec.codes') }}</h3>
+      <p class="muted">{{ $t('sec.regen_text') }}</p>
       <form @submit.prevent="regenerateCodes" class="inline-form">
         <div class="grow">
-          <label for="regen-pw">Current password</label>
+          <label for="regen-pw">{{ $t('sec.current_pw') }}</label>
           <input id="regen-pw" v-model="regenPw" type="password"
                  autocomplete="current-password" required />
         </div>
-        <button :disabled="loading">Generate new codes</button>
+        <button :disabled="loading">{{ $t('sec.regen') }}</button>
       </form>
     </div>
 
     <!-- ------- Disable ------- -->
     <div v-if="status && (status.totp_enabled || status.passkeys_count > 0)"
          class="card destructive stack-card">
-      <h3>Disable all 2FA factors</h3>
+      <h3>{{ $t('sec.disable_all') }}</h3>
       <p class="muted">
-        Removes TOTP, every passkey, and the recovery codes. Requires your password
-        and a current authenticator code so a hijacked session alone cannot do this.
+        {{ $t('sec.disable_text') }}
       </p>
       <form @submit.prevent="disableAll">
-        <label for="disable-pw">Current password</label>
+        <label for="disable-pw">{{ $t('sec.current_pw') }}</label>
         <input id="disable-pw" v-model="disablePw" type="password"
                autocomplete="current-password" required />
-        <label for="disable-code">Current TOTP code</label>
+        <label for="disable-code">{{ $t('sec.totp_code') }}</label>
         <input id="disable-code" v-model="disableCode" inputmode="numeric"
                autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required />
         <button :disabled="loading" class="danger" style="margin-top: var(--sp-4);">
-          Disable 2FA
+          {{ $t('sec.disable') }}
         </button>
       </form>
     </div>

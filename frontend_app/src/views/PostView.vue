@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import { useReadingPreferences } from '@/composables/useReadingPreferences'
 import Avatar from '@/components/Avatar.vue'
 import { formatDateTime, isoDate as toIsoDate, parseApiDate } from '@/lib/date'
@@ -232,7 +233,7 @@ async function load() {
     commentsError.value = c === null
   } catch (e: any) {
     if (disposed || sequence !== loadSequence) return
-    error.value = e?.response?.data?.error ?? t('post.not_found')
+    error.value = errorText(e, t('post.not_found'))
   } finally {
     if (!disposed && sequence === loadSequence) {
       loading.value = false
@@ -309,7 +310,7 @@ async function toggleLike() {
   } catch (e: any) {
     liked.value = wasLiked
     likes.value = Math.max(0, likes.value + (wasLiked ? 1 : -1))
-    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     likeBusy.value = false
   }
@@ -323,7 +324,7 @@ async function submitComment() {
     newComment.value = ''
     comments.value = await commentsApi.forPost(props.id)
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
+    toasts.push(errorText(e, t('comments.failed')), 'error')
   } finally {
     posting.value = false
   }
@@ -339,7 +340,7 @@ async function toggleBookmark() {
     else     await socialApi.addBookmark(props.id)
   } catch (e: any) {
     bookmarked.value = was
-    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     bookmarkBusy.value = false
   }
@@ -353,7 +354,7 @@ async function submitReply(payload: { parentId: number; content: string }) {
     replyingTo.value = null
     comments.value = await commentsApi.forPost(props.id)
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
+    toasts.push(errorText(e, t('comments.failed')), 'error')
   } finally {
     posting.value = false
   }
@@ -367,7 +368,7 @@ async function editComment(payload: { id: number; content: string }) {
     comments.value = await commentsApi.forPost(props.id)
     toasts.push(t('comments.updated'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
+    toasts.push(errorText(e, t('comments.failed')), 'error')
   } finally {
     posting.value = false
   }
@@ -387,7 +388,7 @@ async function likeComment(c: Comment) {
   } catch (e: any) {
     local.liked = was
     local.likes = count
-    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
+    toasts.push(errorText(e, t('comments.failed')), 'error')
   }
 }
 
@@ -400,7 +401,7 @@ async function removeComment(id: number) {
     comments.value = await commentsApi.forPost(props.id)
     toasts.push(t(res.tombstoned ? 'comments.removed_kept' : 'comments.removed'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('comments.failed'), 'error')
+    toasts.push(errorText(e, t('comments.failed')), 'error')
   } finally {
     posting.value = false
   }
@@ -416,7 +417,7 @@ async function publishDraft() {
     await load()
     toasts.push(t('post.published'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     publishing.value = false
   }
@@ -429,7 +430,7 @@ async function deletePost() {
     toasts.push(t('post.deleted'), 'ok')
     router.push('/')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   }
 }
 </script>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { postsApi, type Poll } from '@/api/posts'
@@ -29,7 +30,7 @@ async function vote(optionId: number) {
   try {
     emit('update', await postsApi.vote(props.postId, optionId))
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     busy.value = false
   }

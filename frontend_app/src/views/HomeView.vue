@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -66,7 +67,7 @@ async function loadMore(reset = false) {
     nextPage.value = ('next_offset' in page ? page.next_offset : page.next_cursor) ?? null
   } catch (e: any) {
     if (seq !== loadSeq || disposed || e?.code === 'ERR_CANCELED') return
-    error.value = e?.response?.data?.error ?? t('feed.load_error')
+    error.value = errorText(e, t('feed.load_error'))
   } finally {
     if (seq === loadSeq && !disposed) loading.value = false
   }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import Avatar from '@/components/Avatar.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -80,7 +81,7 @@ async function load() {
     editBio.value = u.bio ?? ''
     editEmail.value = isMe.value ? (auth.user?.email ?? '') : ''
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? t('profile.not_found')
+    error.value = errorText(e, t('profile.not_found'))
   } finally {
     loading.value = false
   }
@@ -141,7 +142,7 @@ async function saveProfile() {
       'ok',
     )
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('profile.save_failed'), 'error')
+    toasts.push(errorText(e, t('profile.save_failed')), 'error')
   } finally {
     saving.value = false
   }
@@ -158,7 +159,7 @@ async function onFileChange(ev: Event) {
     auth.patchUser({ profile_image: res.profile_image })
     toasts.push(t('profile.avatar_updated'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('profile.upload_failed'), 'error')
+    toasts.push(errorText(e, t('profile.upload_failed')), 'error')
   } finally {
     uploading.value = false
     if (fileInput.value) fileInput.value.value = ''
@@ -173,7 +174,7 @@ async function resendVerification() {
     verificationSent.value = true
     toasts.push(t('profile.resent_toast'), 'ok')
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('profile.resend_failed'), 'error')
+    toasts.push(errorText(e, t('profile.resend_failed')), 'error')
   } finally {
     resending.value = false
   }

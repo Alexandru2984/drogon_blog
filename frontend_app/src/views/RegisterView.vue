@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { ref, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -14,6 +16,7 @@ const done = ref(false)
 const auth = useAuthStore()
 const router = useRouter()
 const toasts = useToastStore()
+const { t } = useI18n()
 
 // Held so the redirect-to-login setTimeout can be cancelled when the
 // component unmounts (the user navigated away on their own, or in
@@ -32,10 +35,10 @@ async function submit() {
   try {
     await auth.register({ username: username.value, email: email.value, password: password.value })
     done.value = true
-    toasts.push('Check your email to verify your account', 'ok')
+    toasts.push(t('auth.check_email'), 'ok')
     redirectTimer = setTimeout(() => router.push({ name: 'login' }), 1500)
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Registration failed'
+    error.value = errorText(e, t('auth.register_failed'))
   } finally {
     loading.value = false
   }
@@ -60,8 +63,7 @@ async function submit() {
            floor (PasswordPolicy.cc) so the browser catches the common case
            first — keep the two in step. -->
       <p id="reg-password-hint" class="muted" style="margin-top: var(--sp-2);">
-        At least 8 characters, and not one that has appeared in a known
-        breach. Length beats punctuation.
+        {{ $t('auth.password_hint') }}
       </p>
       <p v-if="error" class="error" role="alert" style="margin-top: var(--sp-3);">{{ error }}</p>
       <button :disabled="loading" style="margin-top: var(--sp-4); width: 100%;">

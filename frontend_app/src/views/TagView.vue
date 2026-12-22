@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { ref, watch, onMounted } from 'vue'
 import { postsApi, type Post } from '@/api/posts'
 import PostCard from '@/components/PostCard.vue'
@@ -9,6 +11,7 @@ const props = defineProps<{ slug: string }>()
 const posts   = ref<Post[]>([])
 const loading = ref(true)
 const error   = ref('')
+const { t } = useI18n()
 
 async function load(slug: string) {
   loading.value = true
@@ -21,7 +24,7 @@ async function load(slug: string) {
     // That is an empty page, not an error worth an alert.
     error.value = e?.response?.status === 404
       ? ''
-      : (e?.response?.data?.error ?? 'Could not load this tag')
+      : (errorText(e, t('common.error_generic')))
     posts.value = []
   } finally {
     loading.value = false
@@ -34,32 +37,30 @@ watch(() => props.slug, (s) => load(s))
 
 <template>
   <header class="tag-head">
-    <p class="muted tag-eyebrow">Tagged</p>
+    <p class="muted tag-eyebrow">{{ $t('pages.tag') }}</p>
     <h1 class="page-title tag-title">{{ slug }}</h1>
     <router-link :to="{ name: 'tags' }" class="link-action">
-      <span aria-hidden="true">←</span> All tags
+      <span aria-hidden="true">←</span> {{ $t('feed.all_tags') }}
     </router-link>
   </header>
 
   <template v-if="loading">
-    <p class="visually-hidden" role="status">Loading posts…</p>
+    <p class="visually-hidden" role="status">{{ $t('common.loading') }}</p>
     <PostCardSkeleton :count="3" />
   </template>
 
   <div v-else-if="error" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">⚠️</span>
     <p class="error">{{ error }}</p>
   </div>
 
   <div v-else-if="!posts.length" class="empty-state">
-    <span class="emoji" aria-hidden="true">🏷️</span>
-    <p>Nothing is tagged “{{ slug }}” yet.</p>
-    <router-link :to="{ name: 'tags' }" class="btn ghost">Browse all tags</router-link>
+    <p>{{ $t('feed.tag_empty', { tag: slug }) }}</p>
+    <router-link :to="{ name: 'tags' }" class="btn ghost">{{ $t('feed.all_tags') }}</router-link>
   </div>
 
   <template v-else>
     <p class="muted count-line">
-      {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }}
+      {{ $t('series.count', { n: posts.length }, posts.length) }}
     </p>
     <PostCard v-for="p in posts" :key="p.id" :post="p" clamp />
   </template>

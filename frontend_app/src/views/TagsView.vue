@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import { ref, onMounted, computed } from 'vue'
 import { postsApi, type TagSummary } from '@/api/posts'
 
 const tags    = ref<TagSummary[]>([])
 const loading = ref(true)
 const error   = ref('')
+const { t } = useI18n()
 
 onMounted(async () => {
   try {
     tags.value = await postsApi.listTags()
   } catch (e: any) {
-    error.value = e?.response?.data?.error ?? 'Could not load tags'
+    error.value = errorText(e, t('common.error_generic'))
   } finally {
     loading.value = false
   }
@@ -21,7 +24,7 @@ onMounted(async () => {
 // where the writing actually is. Bounded to four steps so the largest tag
 // stays readable next to the smallest.
 const maxCount = computed(() =>
-  tags.value.reduce((m, t) => Math.max(m, t.count), 1))
+  tags.value.reduce((max, tag) => Math.max(max, tag.count), 1))
 
 function weight(count: number): number {
   const ratio = count / maxCount.value
@@ -33,23 +36,21 @@ function weight(count: number): number {
 </script>
 
 <template>
-  <h1 class="page-title">Tags</h1>
+  <h1 class="page-title">{{ $t('nav.tags') }}</h1>
 
   <div v-if="loading" class="card" aria-hidden="true">
     <div class="skeleton line medium"></div>
     <div class="skeleton line"></div>
     <div class="skeleton line short"></div>
   </div>
-  <p v-if="loading" class="visually-hidden" role="status">Loading tags…</p>
+  <p v-if="loading" class="visually-hidden" role="status">{{ $t('feed.tags_loading') }}</p>
 
   <div v-else-if="error" class="empty-state" role="alert">
-    <span class="emoji" aria-hidden="true">⚠️</span>
     <p class="error">{{ error }}</p>
   </div>
 
   <div v-else-if="!tags.length" class="empty-state">
-    <span class="emoji" aria-hidden="true">🏷️</span>
-    <p>No tags yet. They appear here as soon as a post uses one.</p>
+    <p>{{ $t('feed.tags_empty') }}</p>
   </div>
 
   <ul v-else class="cloud">

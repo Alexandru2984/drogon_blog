@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { socialApi } from '@/api/social'
@@ -22,7 +23,7 @@ async function toggle() {
     toasts.push(t(on.value ? 'block.done' : 'block.undone', { name: props.username }), 'ok')
     emit('changed', on.value)
   } catch (e: any) {
-    toasts.push(e?.response?.data?.error ?? t('common.error_generic'), 'error')
+    toasts.push(errorText(e, t('common.error_generic')), 'error')
   } finally {
     busy.value = false
   }

@@ -10,16 +10,14 @@ const route = useRoute()
 
 <template>
   <div class="empty-state notfound">
-    <span class="emoji" aria-hidden="true">🧭</span>
-    <h1 class="notfound-title">Nothing here</h1>
+    <h1 class="notfound-title">{{ $t('notfound.title') }}</h1>
     <p>
-      <code class="notfound-path">{{ route.fullPath }}</code> doesn't match
-      anything on this blog. It may have been removed, or the link may be
-      incomplete.
+      <code class="notfound-path">{{ route.fullPath }}</code>
+      {{ $t('notfound.text') }}
     </p>
     <div class="row tight notfound-actions">
-      <router-link to="/" class="btn">Back to the feed</router-link>
-      <router-link :to="{ name: 'search' }" class="btn ghost">Search posts</router-link>
+      <router-link to="/" class="btn">{{ $t('common.back_to_feed') }}</router-link>
+      <router-link :to="{ name: 'search' }" class="btn ghost">{{ $t('nav.search_aria') }}</router-link>
     </div>
   </div>
 </template>

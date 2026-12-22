@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorText } from '@/lib/errors'
+import { useI18n } from 'vue-i18n'
 import BlockedUsers from '@/components/BlockedUsers.vue'
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
@@ -16,6 +18,7 @@ const auth     = useAuthStore()
 const router   = useRouter()
 const toasts   = useToastStore()
 const messages = useMessagesStore()
+const { t } = useI18n()
 
 const username = computed(() => auth.user?.username ?? '')
 
@@ -45,9 +48,9 @@ async function doExport() {
     // reading the blob by the time click() returns.
     requestAnimationFrame(() => URL.revokeObjectURL(url))
     exportPw.value = ''
-    toasts.push('Export downloaded', 'ok')
+    toasts.push(t('data.exported'), 'ok')
   } catch (e: any) {
-    exportError.value = e?.response?.data?.error ?? 'Could not build the export'
+    exportError.value = errorText(e, t('common.error_generic'))
   } finally {
     exportBusy.value = false
   }
@@ -78,10 +81,10 @@ async function doDelete() {
     messages.disconnectSocket()
     messages.clear()
     auth.clearSession()
-    toasts.push('Your account has been deleted', 'ok')
+    toasts.push(t('data.deleted'), 'ok')
     router.push({ name: 'home' })
   } catch (e: any) {
-    deleteError.value = e?.response?.data?.error ?? 'Could not delete the account'
+    deleteError.value = errorText(e, t('common.error_generic'))
   } finally {
     deleteBusy.value = false
   }
@@ -89,19 +92,16 @@ async function doDelete() {
 </script>
 
 <template>
-  <h1 class="page-title">Your data</h1>
+  <h1 class="page-title">{{ $t('nav.your_data') }}</h1>
 
   <section class="card" aria-labelledby="export-heading">
-    <h2 id="export-heading" class="section-title">Download a copy</h2>
+    <h2 id="export-heading" class="section-title">{{ $t('data.copy_title') }}</h2>
     <p class="muted section-lead">
-      Everything on the account in one JSON file: your profile, posts and
-      drafts, comments, likes, saved posts, follows in both directions, every
-      message you sent or received, your notifications and your sign-in
-      history.
+      {{ $t('data.copy_text') }}
     </p>
 
     <form @submit.prevent="doExport">
-      <label for="export-password">Confirm your password</label>
+      <label for="export-password">{{ $t('data.confirm_pw') }}</label>
       <input
         id="export-password"
         v-model="exportPw"
@@ -110,8 +110,7 @@ async function doDelete() {
         aria-describedby="export-password-hint"
       />
       <p id="export-password-hint" class="muted" style="margin-top: var(--sp-2);">
-        Asked for because a signed-in browser is not proof that you are the
-        one holding it.
+        {{ $t('data.why_pw') }}
       </p>
 
       <p v-if="exportError" class="error" role="alert" style="margin-top: var(--sp-3);">
@@ -120,7 +119,7 @@ async function doDelete() {
 
       <div class="row tight" style="margin-top: var(--sp-4);">
         <button :disabled="!exportPw || exportBusy">
-          {{ exportBusy ? 'Preparing…' : 'Download my data' }}
+          {{ $t(exportBusy ? 'data.preparing' : 'data.download') }}
         </button>
       </div>
     </form>
@@ -129,22 +128,15 @@ async function doDelete() {
   <BlockedUsers />
 
   <section class="card destructive" aria-labelledby="delete-heading">
-    <h2 id="delete-heading" class="section-title">Delete this account</h2>
+    <h2 id="delete-heading" class="section-title">{{ $t('data.delete_title') }}</h2>
     <p class="section-lead">
-      This removes your posts and drafts, your comments, your likes and saved
-      posts, your follows, every message you sent or received, and your
-      profile. Your name and address are released, so the username becomes
-      available again.
+      {{ $t('data.delete_text') }}
     </p>
     <p class="muted section-lead">
-      One exception, and it is deliberate: a comment of yours that other
-      people replied to stays in place with its text replaced, because
-      deleting it would delete their replies too. Nothing identifying you
-      remains on it.
+      {{ $t('data.delete_exception') }}
     </p>
     <p class="muted section-lead">
-      <strong>This cannot be undone.</strong> Download a copy of your data
-      first if you might want it.
+      <strong>{{ $t('data.no_undo') }}</strong> {{ $t('data.copy_first') }}
     </p>
 
     <!-- The form is behind a deliberate step. A password field and a
@@ -152,12 +144,12 @@ async function doDelete() {
          else on the page, is a mis-click waiting to happen. -->
     <div v-if="!deleteArmed" class="row tight">
       <button type="button" class="ghost danger-text" @click="deleteArmed = true">
-        I want to delete my account
+        {{ $t('data.arm') }}
       </button>
     </div>
 
     <form v-else @submit.prevent="doDelete">
-      <label for="delete-password">Your password</label>
+      <label for="delete-password">{{ $t('data.your_pw') }}</label>
       <input
         id="delete-password"
         v-model="deletePw"
@@ -166,7 +158,7 @@ async function doDelete() {
       />
 
       <label for="delete-confirm">
-        Type <code>{{ username }}</code> to confirm
+        <i18n-t keypath="data.type_name" tag="span"><template #name><code>{{ username }}</code></template></i18n-t>
       </label>
       <input
         id="delete-confirm"
@@ -182,11 +174,11 @@ async function doDelete() {
 
       <div class="row tight" style="margin-top: var(--sp-4);">
         <button class="danger" :disabled="!canDelete">
-          {{ deleteBusy ? 'Deleting…' : 'Delete my account permanently' }}
+          {{ $t(deleteBusy ? 'data.deleting' : 'data.delete_go') }}
         </button>
         <button type="button" class="quiet" :disabled="deleteBusy"
                 @click="deleteArmed = false; deletePw = ''; deleteConfirm = ''">
-          Cancel
+          {{ $t('common.cancel') }}
         </button>
       </div>
     </form>
