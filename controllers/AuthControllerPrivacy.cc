@@ -519,12 +519,15 @@ void AuthController::deleteAccount(
                     // The username and email are rewritten to values
                     // derived from the id, which frees the originals: a
                     // person who leaves can come back under the same name.
+                    // The random part matters: both columns are UNIQUE, so
+                    // a predictable tombstone could be registered ahead of
+                    // time to make someone else's erasure fail.
                     // The password hash is set to a string Argon2id cannot
                     // parse, so no password verifies against it, ever.
                     db->execSqlSync(
                         "UPDATE users "
-                        "   SET username      = 'deleted_user_' || id, "
-                        "       email         = 'deleted+' || id || '@invalid.local', "
+                        "   SET username      = 'deleted_user_' || id || '_' || $2, "
+                        "       email         = 'deleted+' || id || '.' || $2 || '@invalid.local', "
                         "       password_hash = '!erased', "
                         "       bio           = '', "
                         "       profile_image = NULL, "
@@ -535,7 +538,8 @@ void AuthController::deleteAccount(
                         "       banned_until  = NULL, "
                         "       ban_reason    = NULL, "
                         "       deleted_at    = now() "
-                        " WHERE id = $1", uid);
+                        " WHERE id = $1", uid,
+                        security::sha256Hex(security::randomToken()).substr(0, 12));
 
                 } catch (...) {
                     // Without this the transaction would commit on its way

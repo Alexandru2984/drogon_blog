@@ -175,7 +175,7 @@ void UserController::updateProfile(const HttpRequestPtr &req,
                 // so a collision does not trigger a 500 or send mail to an
                 // address owned by someone else.
                 const auto existing = dbClient->execSqlSync(
-                    "SELECT 1 FROM users WHERE email = $1 AND id <> $2",
+                    "SELECT 1 FROM users WHERE lower(email) = lower($1) AND id <> $2",
                     newEmail, userIdOpt.value());
                 if (!existing.empty()) {
                     Json::Value ret;

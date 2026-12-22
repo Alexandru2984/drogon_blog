@@ -16,8 +16,11 @@
 #include <trantor/utils/Logger.h>
 #include <sodium.h>
 
+#include <algorithm>
+#include <cctype>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 
 using namespace drogon;
 using namespace drogon::orm;
@@ -58,6 +61,14 @@ bool passwordTooWeak(const std::string& p)
 // visual impersonation (admin vs аdmin) and messy data downstream. Vue already
 // escapes on render so this is not an XSS fix; it is anti-spoofing + data
 // hygiene. Only enforced at registration, so existing accounts are unaffected.
+std::string lowered(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
 bool usernameValid(const std::string& u)
 {
     if (u.size() < kMinUsernameLen || u.size() > kMaxUsernameLen) return false;
@@ -67,6 +78,20 @@ bool usernameValid(const std::string& u)
         if (!ok) return false;
     }
     return true;
+}
+
+// Names an ordinary account must not hold: ones a reader would take for the
+// site itself, and the tombstone prefix account erasure renames people to.
+bool usernameReserved(const std::string& u)
+{
+    static const std::unordered_set<std::string> kReserved = {
+        "admin", "administrator", "root", "system", "moderator", "mod",
+        "staff", "support", "help", "security", "official", "webmaster",
+        "postmaster", "abuse", "noreply", "no-reply", "deleted", "anonymous",
+        "everyone", "all", "here",
+    };
+    const std::string name = lowered(u);
+    return kReserved.count(name) != 0 || name.rfind("deleted_user_", 0) == 0;
 }
 
 // Email-shape sanity check moved to helpers/Security.h so the same
@@ -107,6 +132,10 @@ void AuthController::registerUser(const HttpRequestPtr &req,
     if (!usernameValid(username)) {
         callback(jsonError(k400BadRequest,
             "Username must be 3-32 characters: letters, digits, _ or -"));
+        return;
+    }
+    if (usernameReserved(username)) {
+        callback(jsonError(k400BadRequest, "This username is reserved"));
         return;
     }
     if (!emailLooksValid(email)) {
@@ -159,8 +188,7 @@ void AuthController::registerUser(const HttpRequestPtr &req,
         // Username is public (visible on profiles, post authors, …) — leaking
         // its existence is unavoidable, so we keep the explicit 409.
         auto byUsername = mapper.findBy(
-            Criteria(drogon_model::blog_db::Users::Cols::_username,
-                     CompareOperator::EQ, username));
+            Criteria(CustomSql("lower(username) = lower($?)"), username));
         if (!byUsername.empty()) {
             callback(jsonError(k409Conflict, "Username already taken"));
             return;
@@ -175,8 +203,7 @@ void AuthController::registerUser(const HttpRequestPtr &req,
         // the new-account reply (Argon2id at OPSLIMIT_INTERACTIVE), an
         // obvious timing oracle for account enumeration.
         auto byEmail = mapper.findBy(
-            Criteria(drogon_model::blog_db::Users::Cols::_email,
-                     CompareOperator::EQ, email));
+            Criteria(CustomSql("lower(email) = lower($?)"), email));
         if (!byEmail.empty()) {
             (void)hashPassword(password);
             EmailHelper::sendRegistrationAttemptEmail(
@@ -257,7 +284,7 @@ void AuthController::loginUser(const HttpRequestPtr &req,
         const char* disabled = std::getenv("BLOG_DISABLE_RATE_LIMIT");
         const bool rlOn = !(disabled && std::string(disabled) == "1");
         if (rlOn) {
-            auto d = security::rateLimitTake("login_user", username,
+            auto d = security::rateLimitTake("login_user", lowered(username),
                                              10.0, 10.0 / 600.0); // 10 burst, 10/10min
             if (!d.allowed) {
                 auto resp = jsonError(k429TooManyRequests,
@@ -284,8 +311,7 @@ void AuthController::loginUser(const HttpRequestPtr &req,
 
     try {
         auto users = mapper.findBy(
-            Criteria(drogon_model::blog_db::Users::Cols::_username,
-                     CompareOperator::EQ, username));
+            Criteria(CustomSql("lower(username) = lower($?)"), username));
 
         // Persistent per-account throttle. The in-memory bucket above
         // covers the same ground but is wiped by every deploy, so an
@@ -637,8 +663,7 @@ void AuthController::requestPasswordReset(const HttpRequestPtr &req,
 
     try {
         auto users = userMapper.findBy(
-            Criteria(drogon_model::blog_db::Users::Cols::_email,
-                     CompareOperator::EQ, email));
+            Criteria(CustomSql("lower(email) = lower($?)"), email));
         if (users.empty()) {
             callback(okResp());
             return;
@@ -845,8 +870,7 @@ void AuthController::resendVerification(const HttpRequestPtr &req,
 
         try {
             auto users = mapper.findBy(
-                Criteria(drogon_model::blog_db::Users::Cols::_email,
-                         CompareOperator::EQ, email));
+                Criteria(CustomSql("lower(email) = lower($?)"), email));
 
             if (users.empty() || users[0].getValueOfEmailVerified() == 1) {
                 callback(okResp());

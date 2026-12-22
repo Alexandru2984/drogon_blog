@@ -23,7 +23,8 @@ set(TEST_SOURCES
     test_social.cc
     test_editor.cc
     test_privacy.cc
-    test_draft_visibility.cc)
+    test_draft_visibility.cc
+    test_identity.cc)
 
 add_executable(${PROJECT_NAME} ${TEST_SOURCES})
 target_compile_definitions(${PROJECT_NAME} PRIVATE BLOG_TEST_BUILD=1
