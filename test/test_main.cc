@@ -12,6 +12,9 @@
 #include "../helpers/Sessions.h"
 #include "../helpers/Workers.h"
 
+#include <arpa/inet.h>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <future>
@@ -21,6 +24,8 @@
 #include <thread>
 #include <vector>
 #include <utility>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <cerrno>
@@ -79,6 +84,24 @@ bool resetDatabase()
     return runProcess({"sh", migrations + "/apply.sh"},
                       {{"DB_HOST", host}, {"DB_PORT", port}, {"DB_NAME", name},
                        {"DB_USER", user}, {"DB_PASSWORD", pass}});
+}
+
+bool waitForListener(int port)
+{
+    sockaddr_in addr{};
+    addr.sin_family      = AF_INET;
+    addr.sin_port        = htons(static_cast<std::uint16_t>(port));
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    for (int attempt = 0; attempt < 500; ++attempt) {
+        const int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) return false;
+        const bool up =
+            connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0;
+        close(fd);
+        if (up) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return false;
 }
 
 Json::Value buildConfig()
@@ -190,6 +213,14 @@ int main(int argc, char** argv)
         app().run();
     });
     readyFut.get();
+
+    // `ready` fires when the loop starts, which is before Drogon opens its
+    // listener. A test that got in first saw "connection refused" and then
+    // dereferenced the missing response, so wait for the port itself.
+    if (!waitForListener(std::stoi(env("TEST_PORT", "18092")))) {
+        std::cerr << "The test server never started listening\n";
+        std::_Exit(1);
+    }
 
     int status = test::run(argc, argv);
 
