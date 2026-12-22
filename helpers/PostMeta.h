@@ -85,6 +85,9 @@ Json::Value tagsForPost(const drogon::orm::DbClientPtr& db, int postId);
 // query that already joins post_tags/tags without shadowing them.
 extern const char kTagsJsonColumn[];
 
+// Parses JSON text built by a query; null if it does not parse.
+Json::Value jsonFromText(const std::string& text);
+
 // Parse a kTagsJsonColumn value into a JSON array. Never throws; anything
 // unparseable or non-array comes back as an empty array, matching how
 // tagsForPosts degrades when its query fails.

@@ -7,6 +7,7 @@
 #include "../helpers/HttpCache.h"
 #include "../helpers/Markdown.h"
 #include "../helpers/Notifications.h"
+#include "../helpers/PostExtras.h"
 #include "../helpers/PostMeta.h"
 #include "../helpers/Security.h"
 #include "../helpers/ImageProcessor.h"
@@ -489,7 +490,9 @@ void PostController::getPost(const HttpRequestPtr &req,
         // its own state rather than guessing. $2 is 0 for an anonymous
         // reader, who matches no bookmark row.
         "       EXISTS (SELECT 1 FROM bookmarks bk "
-        "                WHERE bk.user_id = $2::int AND bk.post_id = p.id) AS bookmarked "
+        "                WHERE bk.user_id = $2::int AND bk.post_id = p.id) AS bookmarked, "
+        + post_extras::kPollColumn + " AS poll_json, "
+        + post_extras::kSeriesColumn + " AS series_json "
         "FROM posts p "
         "LEFT JOIN users u ON u.id = p.user_id "
         // A hidden post is a 404, not a 403: confirming it exists would
@@ -545,6 +548,14 @@ void PostController::getPost(const HttpRequestPtr &req,
                             tags          = post_meta::tagsFromJson(
                                               row["tags_json"].as<std::string>()),
                             bookmarked    = row["bookmarked"].as<bool>(),
+                            poll          = row["poll_json"].isNull()
+                                              ? Json::Value{}
+                                              : post_meta::jsonFromText(
+                                                    row["poll_json"].as<std::string>()),
+                            series        = row["series_json"].isNull()
+                                              ? Json::Value{}
+                                              : post_meta::jsonFromText(
+                                                    row["series_json"].as<std::string>()),
                             authorId      = row["author_id"].isNull()
                                               ? int64_t{0}
                                               : row["author_id"].as<int64_t>(),
@@ -575,6 +586,8 @@ void PostController::getPost(const HttpRequestPtr &req,
                 if (hasExcerpt) ret["excerpt"] = excerpt;
                 ret["tags"]       = tags;
                 ret["bookmarked"] = bookmarked;
+                if (!poll.isNull())   ret["poll"]   = poll;
+                if (!series.isNull()) ret["series"] = series;
 
                 if (authorId > 0) {
                     ret["author"]["id"]       = authorId;
@@ -681,6 +694,13 @@ void PostController::createPost(const HttpRequestPtr &req,
         return;
     }
 
+    post_extras::Input extras;
+    try {
+        extras = post_extras::parse(*json);
+    } catch (const post_extras::Rejected& e) {
+        callback(errorJson(e.status, e.what()));
+        return;
+    }
     const auto tags = post_meta::parseTags((*json)["tags"]);
     const bool asDraft = (*json)["draft"].isBool() && (*json)["draft"].asBool();
     const std::string publishAtRaw = (*json)["publish_at"].isString()
@@ -689,7 +709,7 @@ void PostController::createPost(const HttpRequestPtr &req,
 
     workers::offload(workers::Pool::Auth, callback,
         [callback, userId, title = std::move(title), content = std::move(content),
-         tags, asDraft, publishAtRaw] {
+         tags, asDraft, publishAtRaw, extras = std::move(extras)] {
         auto dbClient = drogon::app().getDbClient();
 
         // Render markdown once at write-time and store both the raw source (so
@@ -746,6 +766,7 @@ void PostController::createPost(const HttpRequestPtr &req,
                     userId, title, content, contentHtml,
                     readingMinutes, excerpt, asDraft, scheduledAt);
                 post_meta::syncPostTags(tx, ins[0]["id"].as<int>(), tags);
+                post_extras::save(tx, ins[0]["id"].as<int>(), userId, extras);
             });
             const int  newId         = ins[0]["id"].as<int>();
             const bool isDraftResult = ins[0]["published_at"].isNull();
@@ -773,6 +794,8 @@ void PostController::createPost(const HttpRequestPtr &req,
             auto resp = HttpResponse::newHttpJsonResponse(ret);
             resp->setStatusCode(k201Created);
             callback(resp);
+        } catch (const post_extras::Rejected& e) {
+            callback(errorJson(e.status, e.what()));
         } catch (const DrogonDbException &e) {
             LOG_ERROR << "DB Error: " << e.base().what();
             Json::Value ret;
@@ -1049,6 +1072,7 @@ void PostController::updatePost(const HttpRequestPtr &req,
             bool published = false;
             // One transaction: a failure part-way must not leave the new text
             // under the old tags, or a draft published without its edit.
+            const auto extras = post_extras::parse(*json);
             db::inTransaction(dbClient, [&](const DbClientPtr& tx) {
                 const auto state = tx->execSqlSync(
                     "SELECT published_at IS NULL AS draft, "
@@ -1058,8 +1082,21 @@ void PostController::updatePost(const HttpRequestPtr &req,
                 isDraft = state[0]["draft"].as<bool>();
                 const bool hidden = state[0]["hidden"].as<bool>();
 
-                if (modelChanged)
+                if (modelChanged) {
+                    // Keep what is about to be replaced, unless nothing in it
+                    // differs. Twenty versions is plenty to undo a mistake.
+                    tx->execSqlSync(
+                        "INSERT INTO post_revisions (post_id, title, content) "
+                        "SELECT id, title, content FROM posts "
+                        " WHERE id = $1 AND (title, content) IS DISTINCT FROM ($2, $3)",
+                        postId, post.getValueOfTitle(), post.getValueOfContent());
+                    tx->execSqlSync(
+                        "DELETE FROM post_revisions WHERE post_id = $1 AND id NOT IN "
+                        "  (SELECT id FROM post_revisions WHERE post_id = $1 "
+                        "    ORDER BY id DESC LIMIT 20)", postId);
                     Mapper<drogon_model::blog_db::Posts>(tx).update(post);
+                }
+                post_extras::save(tx, postId, userId, extras);
                 if (json->isMember("content")) {
                     const std::string& c = post.getValueOfContent();
                     tx->execSqlSync(
@@ -1131,6 +1168,8 @@ void PostController::updatePost(const HttpRequestPtr &req,
 
             auto resp = HttpResponse::newHttpJsonResponse(ret);
             callback(resp);
+        } catch (const post_extras::Rejected& e) {
+            callback(errorJson(e.status, e.what()));
         } catch (const UnexpectedRows &) {
             Json::Value ret;
             ret["error"] = "Post not found";

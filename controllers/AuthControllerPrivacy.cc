@@ -240,7 +240,7 @@ void AuthController::exportAccountData(
                     db->execSqlSync(
                         "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
                     const auto acct = db->execSqlSync(
-                        "SELECT id, username, email, bio, profile_image, role, "
+                        "SELECT id, username, email, bio, website, profile_image, role, "
                         "       email_verified, created_at, updated_at "
                         "  FROM users WHERE id = $1", uid);
                     if (!acct.empty()) {
@@ -250,6 +250,7 @@ void AuthController::exportAccountData(
                         a["username"]       = r["username"].as<std::string>();
                         a["email"]          = r["email"].as<std::string>();
                         a["bio"]            = orNull<std::string>(r["bio"]);
+                        a["website"]        = orNull<std::string>(r["website"]);
                         a["profile_image"]  = orNull<std::string>(r["profile_image"]);
                         a["role"]           = r["role"].as<std::string>();
                         a["email_verified"] = r["email_verified"].as<int>() != 0;
@@ -340,6 +341,17 @@ void AuthController::exportAccountData(
                         "  JOIN users u ON u.id = b.blocked_id "
                         " WHERE b.blocker_id = $1 ORDER BY b.created_at", uid),
                         {"id"});
+                    out["poll_votes"] = rowsToArray(db->execSqlSync(
+                        "SELECT pl.post_id, pl.question, o.label AS answer, v.voted_at "
+                        "  FROM poll_votes v JOIN polls pl ON pl.id = v.poll_id "
+                        "  JOIN poll_options o ON o.id = v.option_id "
+                        " WHERE v.user_id = $1 ORDER BY v.voted_at", uid),
+                        {"post_id"});
+                    out["post_revisions"] = rowsToArray(db->execSqlSync(
+                        "SELECT r.id, r.post_id, r.title, r.content, r.created_at "
+                        "  FROM post_revisions r JOIN posts p ON p.id = r.post_id "
+                        " WHERE p.user_id = $1 ORDER BY r.id", uid),
+                        {"id", "post_id"});
                     out["muted_notifications"] = rowsToArray(db->execSqlSync(
                         "SELECT kind FROM notification_mutes "
                         " WHERE user_id = $1 ORDER BY kind", uid));
@@ -522,6 +534,10 @@ void AuthController::deleteAccount(
                     counts["blocks"] = del(
                         "DELETE FROM user_blocks "
                         " WHERE blocker_id = $1 OR blocked_id = $1");
+                    counts["poll_votes"] = del(
+                        "DELETE FROM poll_votes WHERE user_id = $1");
+                    counts["series"] = del(
+                        "DELETE FROM series WHERE user_id = $1");
                     counts["notification_mutes"] = del(
                         "DELETE FROM notification_mutes WHERE user_id = $1");
                     counts["reports"] = del(
@@ -554,6 +570,7 @@ void AuthController::deleteAccount(
                         "       email         = 'deleted+' || id || '.' || $2 || '@invalid.local', "
                         "       password_hash = '!erased', "
                         "       bio           = '', "
+                        "       website       = NULL, "
                         "       profile_image = NULL, "
                         "       email_verified = 0, "
                         "       email_verification_token = NULL, "

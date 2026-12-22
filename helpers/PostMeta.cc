@@ -165,21 +165,23 @@ const char kTagsJsonColumn[] =
     "            JOIN tags tj ON tj.id = ptj.tag_id "
     "           WHERE ptj.post_id = p.id), '[]'::json)::text AS tags_json";
 
-Json::Value tagsFromJson(const std::string& text)
+Json::Value jsonFromText(const std::string& text)
 {
-    Json::Value out(Json::arrayValue);
-    if (text.empty()) return out;
-
     Json::CharReaderBuilder builder;
     const std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
     Json::Value parsed;
     std::string errors;
     if (!reader->parse(text.data(), text.data() + text.size(), &parsed, &errors)) {
-        LOG_ERROR << "tagsFromJson: " << errors;
-        return out;
+        LOG_ERROR << "jsonFromText: " << errors;
+        return {};
     }
-    if (!parsed.isArray()) return out;
     return parsed;
+}
+
+Json::Value tagsFromJson(const std::string& text)
+{
+    auto parsed = text.empty() ? Json::Value{} : jsonFromText(text);
+    return parsed.isArray() ? parsed : Json::Value(Json::arrayValue);
 }
 
 Json::Value feedRowJson(const Row& row)
@@ -193,6 +195,7 @@ Json::Value feedRowJson(const Row& row)
     post["view_count"]      = row["view_count"].as<int64_t>();
     post["likes_count"]     = row["likes_count"].as<int64_t>();
     post["comment_count"]   = row["comment_count"].as<int64_t>();
+    if (row["has_poll"].as<bool>()) post["has_poll"] = true;
     if (!row["published_at"].isNull())
         post["published_at"] = row["published_at"].as<std::string>();
     // Posts older than the excerpt column derive theirs on the way out.
@@ -223,6 +226,7 @@ std::string feedSelect(const std::string& extra)
         "            THEN left(p.content, 4096) END AS excerpt_source, "
         "       u.id AS author_id, u.username AS author_username, "
         "       u.profile_image AS author_profile_image, "
+        "       EXISTS (SELECT 1 FROM polls pl WHERE pl.post_id = p.id) AS has_poll, "
         "       (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes_count, "
         "       (SELECT count(*) FROM comments c WHERE c.post_id = p.id "
         "           AND c.hidden_at IS NULL AND c.deleted_at IS NULL) AS comment_count, ")
@@ -378,6 +382,10 @@ const char kRecordViewSql[] =
     "  UPDATE posts SET view_count = view_count + 1 "
     "   WHERE id = $1 AND EXISTS (SELECT 1 FROM ins) "
     "  RETURNING view_count"
+    "), daily AS ("
+    "  INSERT INTO post_daily_views AS d (post_id, views) "
+    "  SELECT $1::int, 1 FROM ins "
+    "  ON CONFLICT (post_id, day) DO UPDATE SET views = d.views + 1"
     ") "
     "SELECT COALESCE((SELECT view_count FROM bump), "
     "                (SELECT view_count FROM posts WHERE id = $1)) AS n";

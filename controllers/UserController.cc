@@ -1,5 +1,6 @@
 #include "UserController.h"
 #include "../models/Users.h"
+#include "../helpers/Api.h"
 #include "../helpers/AuditLog.h"
 #include "../helpers/EmailHelper.h"
 #include "../helpers/HttpCache.h"
@@ -15,9 +16,23 @@
 #include <trantor/utils/Logger.h>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 
 using namespace drogon;
 using namespace drogon::orm;
+
+namespace {
+// Rendered as a link on a public page, so the scheme is checked here:
+// anything but http(s) — "javascript:" above all — must not get that far.
+bool websiteLooksValid(const std::string& url)
+{
+    if (url.empty()) return true;
+    const std::size_t scheme = url.rfind("https://", 0) == 0 ? 8
+                             : url.rfind("http://", 0) == 0  ? 7 : 0;
+    return scheme != 0 && url.size() > scheme && url.size() <= 200 &&
+           url.find_first_of(" \t\r\n\"'<>\\`") == std::string::npos;
+}
+} // namespace
 
 void UserController::getUserProfile(const HttpRequestPtr &req,
                                    std::function<void(const HttpResponsePtr &)> &&callback,
@@ -53,6 +68,10 @@ void UserController::getUserProfile(const HttpRequestPtr &req,
             if (online) {
                 ret["online"] = true;
             }
+            const auto extra = dbClient->execSqlSync(
+                "SELECT website FROM users WHERE id = $1", userId);
+            if (!extra.empty() && !extra[0]["website"].isNull())
+                ret["website"] = extra[0]["website"].as<std::string>();
 
             callback(http_cache::jsonResponse(req, ret));
         } catch (const DrogonDbException &) {
@@ -206,8 +225,23 @@ void UserController::updateProfile(const HttpRequestPtr &req,
             }
             user.setBio(newBio);
         }
+        std::optional<std::string> website;
+        if (json->isMember("website")) {
+            website = (*json)["website"].isString()
+                ? (*json)["website"].asString() : std::string("?");
+            if (!websiteLooksValid(*website)) {
+                callback(api::error(k400BadRequest,
+                    "Website must be an http:// or https:// address"));
+                return;
+            }
+        }
 
         mapper.update(user);
+        if (website) {
+            dbClient->execSqlSync(
+                "UPDATE users SET website = NULLIF($2, '') WHERE id = $1",
+                userIdOpt.value(), *website);
+        }
 
         // Only after the database update succeeds: record the audit entry and
         // notify both the new address (verification link) and the previous one.

@@ -25,6 +25,7 @@ set(TEST_SOURCES
     test_privacy.cc
     test_draft_visibility.cc
     test_community.cc
+    test_insights.cc
     test_feeds.cc
     test_identity.cc
     test_input_text.cc)
