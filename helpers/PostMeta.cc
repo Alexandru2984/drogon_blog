@@ -323,9 +323,7 @@ std::string viewerKey(const HttpRequestPtr& req, int userIdOrZero)
 {
     if (userIdOrZero > 0) return "u:" + std::to_string(userIdOrZero);
 
-    const std::string ip = security::resolveClientIp(
-        req->getPeerAddr().toIp(),
-        req->getHeader(security::clientIpHeader()));
+    const std::string ip = security::rateLimitIpKey(security::clientIp(req));
     const std::string ua = req->getHeader("User-Agent");
 
     // Truncated to 24 hex characters (96 bits): far past collision concerns

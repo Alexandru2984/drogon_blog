@@ -4,6 +4,7 @@
 
 #include <arpa/inet.h>
 #include <drogon/drogon.h>
+#include <netinet/in.h>
 #include <sodium.h>
 
 #include <algorithm>
@@ -199,6 +200,20 @@ std::string resolveClientIp(const std::string& peer,
     // this unchanged, since lastHop() of a comma-free string is itself.
     const std::string hop = lastHop(claimed);
     return hop.empty() ? peer : hop;
+}
+
+std::string rateLimitIpKey(const std::string& ip)
+{
+    in6_addr addr{};
+    if (inet_pton(AF_INET6, ip.c_str(), &addr) != 1) return ip;
+    if (IN6_IS_ADDR_V4MAPPED(&addr)) {
+        char v4[INET_ADDRSTRLEN];
+        return inet_ntop(AF_INET, &addr.s6_addr[12], v4, sizeof v4) ? v4 : ip;
+    }
+    std::fill(std::begin(addr.s6_addr) + 8, std::end(addr.s6_addr), 0);
+    char prefix[INET6_ADDRSTRLEN];
+    if (!inet_ntop(AF_INET6, &addr, prefix, sizeof prefix)) return ip;
+    return std::string(prefix) + "/64";
 }
 
 bool browserWriteAllowed(const drogon::HttpRequestPtr& req,
@@ -437,21 +452,6 @@ void applyResponsePolicy(const drogon::HttpRequestPtr& req,
 }
 } // namespace
 
-void registerAdvices()
-{
-    // Per-IP token buckets for sensitive endpoints. Capacity is the burst
-    // budget; refill rate sets the long-run cap. Tuned to be friendly to
-    // humans (5 logins within a few seconds is fine) while killing credential
-    // stuffing and FTS-DoS.
-    //
-    // method is matched explicitly so a rule's path doesn't pick up unrelated
-    // verbs (e.g. /posts/search is a GET, but mutating endpoints under /auth
-    // share their prefixes with safe GETs).
-    struct RateRule {
-        const char*    path;
-        drogon::HttpMethod method;
-        double         capacity;
-        double         refillPerSec;
 namespace {
 bool storableInput(const drogon::HttpRequestPtr& req)
 {
@@ -467,6 +467,21 @@ bool storableInput(const drogon::HttpRequestPtr& req)
 }
 } // namespace
 
+void registerAdvices()
+{
+    // Per-IP token buckets for sensitive endpoints. Capacity is the burst
+    // budget; refill rate sets the long-run cap. Tuned to be friendly to
+    // humans (5 logins within a few seconds is fine) while killing credential
+    // stuffing and FTS-DoS.
+    //
+    // method is matched explicitly so a rule's path doesn't pick up unrelated
+    // verbs (e.g. /posts/search is a GET, but mutating endpoints under /auth
+    // share their prefixes with safe GETs).
+    struct RateRule {
+        const char*    path;
+        drogon::HttpMethod method;
+        double         capacity;
+        double         refillPerSec;
     };
     static const RateRule kRateRules[] = {
         {"/auth/login",                drogon::Post, 5.0, 5.0  / 60.0},   // 5 burst, 5 / min
@@ -538,7 +553,7 @@ bool storableInput(const drogon::HttpRequestPtr& req)
                 for (const auto& rule : kRateRules) {
                     if (lowerPath == rule.path && method == rule.method) {
                         auto d = rateLimitTake(
-                            rule.path, clientIp(req),
+                            rule.path, rateLimitIpKey(clientIp(req)),
                             rule.capacity, rule.refillPerSec);
                         if (!d.allowed) {
                             Json::Value body;
@@ -589,6 +604,18 @@ bool storableInput(const drogon::HttpRequestPtr& req)
                 req->getAttributes()->insert("csrf_requires_session", true);
             }
 
+            // Text PostgreSQL cannot store would otherwise surface as a
+            // failed statement: a 500, an error-tracker event, and an easy
+            // way for an anonymous caller to manufacture both.
+            if (!storableInput(req)) {
+                Json::Value body;
+                body["error"] = "Text must be valid UTF-8";
+                auto resp = drogon::HttpResponse::newHttpJsonResponse(body);
+                resp->setStatusCode(drogon::k400BadRequest);
+                applyResponsePolicy(req, resp);
+                return resp;
+            }
+
             return nullptr; // continue to handler
         });
 
@@ -604,18 +631,6 @@ bool storableInput(const drogon::HttpRequestPtr& req)
             // equality alone also accepts a token from another login.
             const auto session = req->session();
             const auto token = session
-            // Text PostgreSQL cannot store would otherwise surface as a
-            // failed statement: a 500, an error-tracker event, and an easy
-            // way for an anonymous caller to manufacture both.
-            if (!storableInput(req)) {
-                Json::Value body;
-                body["error"] = "Text must be valid UTF-8";
-                auto resp = drogon::HttpResponse::newHttpJsonResponse(body);
-                resp->setStatusCode(drogon::k400BadRequest);
-                applyResponsePolicy(req, resp);
-                return resp;
-            }
-
                 ? session->getOptional<std::string>("csrf_token").value_or("")
                 : std::string{};
             if (token.empty() || !constTimeEq(token, req->getHeader("X-CSRF-Token"))) {

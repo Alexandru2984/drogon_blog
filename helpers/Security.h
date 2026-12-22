@@ -37,6 +37,11 @@ std::string resolveClientIp(const std::string& peer,
 // (BLOG_CLIENT_IP_HEADER, default "X-Real-IP"). Parsed once.
 const std::string& clientIpHeader();
 
+// The address as a rate-limit key. IPv4 is used whole; IPv6 is cut to its
+// /64, the smallest block a provider hands to one customer. Keying on the
+// full address would give anyone with a home connection 2^64 fresh budgets.
+std::string rateLimitIpKey(const std::string& ip);
+
 // Browser writes must originate from the configured site, even on routes
 // that cannot require an authenticated CSRF token yet. Requests without
 // browser provenance headers still use the usual authentication/CSRF checks.
