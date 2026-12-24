@@ -19,7 +19,7 @@
     "@sentry/vue": "^10.74.0",
     "axios": "^1.20.0",
     "dompurify": "^3.5.1",
-    "highlight.js": "^11.11.1",
+    "highlight.js": "^11.13.0",
     "pinia": "^4.1.0",
     "qrcode": "^1.5.4",
     "vue": "^3.5.46",
