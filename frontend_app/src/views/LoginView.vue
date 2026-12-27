@@ -55,7 +55,7 @@ async function submit() {
     <form @submit.prevent="submit">
       <label for="login-username">{{ $t('auth.username') }}</label>
       <input id="login-username" v-model="username" autofocus autocomplete="username" required />
-      <label for="login-password">{{ $t('auth.password') }}</label>
+      <label for="login-password">{{ $t('auth.password_label') }}</label>
       <input id="login-password" v-model="password" type="password" autocomplete="current-password" required />
       <p v-if="error" class="error" role="alert" style="margin-top: var(--sp-3);">{{ error }}</p>
       <button :disabled="loading" style="margin-top: var(--sp-4); width: 100%;">

@@ -127,7 +127,7 @@
     "forgot_heading": "Ți-ai uitat parola?",
     "username": "Nume utilizator",
     "email": "Email",
-    "password": "Parolă",
+    "password_label": "Parolă",
     "password_new": "Parolă nouă",
     "password_confirm": "Confirmă parola",
     "sign_in": "Autentifică-te",

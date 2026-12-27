@@ -54,7 +54,7 @@ async function submit() {
              required minlength="3" maxlength="64" />
       <label for="reg-email">{{ $t('auth.email') }}</label>
       <input id="reg-email" v-model="email" type="email" autocomplete="email" required />
-      <label for="reg-password">{{ $t('auth.password') }}</label>
+      <label for="reg-password">{{ $t('auth.password_label') }}</label>
       <input id="reg-password" v-model="password" type="password" autocomplete="new-password"
              required minlength="8" aria-describedby="reg-password-hint" />
       <!-- The server enforces length, a breach check against Have I Been

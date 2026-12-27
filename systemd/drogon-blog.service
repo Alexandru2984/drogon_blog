@@ -5,8 +5,8 @@ Wants=postgresql.service
 
 [Service]
 Type=simple
-User=micu
-Group=micu
+User=svc-blog
+Group=svc-blog
 WorkingDirectory=/home/micu/drogon_blog
 ExecStart=/home/micu/drogon_blog/build/blog
 EnvironmentFile=/home/micu/drogon_blog/.env
@@ -88,3 +88,20 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=multi-user.target
+
+[Service]
+User=svc-blog
+Group=svc-blog
+ProtectHome=tmpfs
+ReadOnlyPaths=
+BindReadOnlyPaths=
+ReadWritePaths=
+BindPaths=
+BindReadOnlyPaths=/home/micu/drogon_blog/build/blog
+BindReadOnlyPaths=/home/micu/drogon_blog/build/live-public
+BindReadOnlyPaths=/home/micu/drogon_blog/config.json
+BindReadOnlyPaths=/home/micu/drogon_blog/public
+BindReadOnlyPaths=/home/micu/drogon_blog/migrations
+BindReadOnlyPaths=/home/micu/drogon_blog/migrations.sql
+BindPaths=/home/micu/drogon_blog/uploads
+ReadWritePaths=/home/micu/drogon_blog/uploads
