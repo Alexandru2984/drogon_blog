@@ -43,6 +43,10 @@ std::unordered_set<int>     g_localUsers;
 // now, simplicity wins.
 redisContext*               g_ctx = nullptr;
 std::string                 g_url;
+// Optional Redis ACL identity. Kept out of the URL so that connection
+// strings can be logged without leaking the password.
+std::string                 g_username;
+std::string                 g_password;
 
 std::atomic<bool>           g_running{false};
 std::thread                 g_heartbeat;
@@ -71,6 +75,7 @@ ParsedUrl parseUrl(const std::string& s)
     }
     if (s.rfind("redis://", 0) != 0) return r;
     auto hostPort = s.substr(8);
+    if (hostPort.find('@') != std::string::npos) return r;
     auto colon = hostPort.find(':');
     if (colon == std::string::npos) {
         r.host = hostPort;
@@ -95,6 +100,21 @@ redisContext* tryConnect(const ParsedUrl& u)
         if (c) redisFree(c);
         return nullptr;
     }
+    redisSetTimeout(c, kTimeout); // bounds AUTH and every later command
+    if (g_password.empty()) return c;
+
+    auto* reply = static_cast<redisReply*>(
+        g_username.empty()
+            ? redisCommand(c, "AUTH %s", g_password.c_str())
+            : redisCommand(c, "AUTH %s %s", g_username.c_str(),
+                           g_password.c_str()));
+    const bool ok = reply && reply->type != REDIS_REPLY_ERROR;
+    if (!ok) {
+        LOG_WARN << "presence: redis authentication failed: "
+                 << (reply ? reply->str : c->errstr);
+    }
+    if (reply) freeReplyObject(reply);
+    if (!ok) { redisFree(c); return nullptr; }
     return c;
 }
 
@@ -161,7 +181,7 @@ void refreshTick()
         std::lock_guard<std::mutex> lk(g_mu);
         if (!g_ctx) { reconnectLocked(); if (!g_ctx) continue; }
         for (int uid : snapshot) {
-            runCmd("SETEX user:%d:online %d 1", uid, kTtlSeconds);
+            runCmd("SETEX blog:user:%d:online %d 1", uid, kTtlSeconds);
             runCmd("SADD %s %d",                 kOnlineSet, uid);
         }
     }
@@ -185,16 +205,23 @@ bool install()
     g_url = env;
     auto u = parseUrl(g_url);
     if (!u.valid) {
-        LOG_ERROR << "presence: malformed BLOG_REDIS_URL=" << g_url
-                  << " (want redis://host[:port] or unix://path).";
+        LOG_ERROR << "presence: malformed BLOG_REDIS_URL "
+                     "(want redis://host[:port] or unix://path; credentials "
+                     "go in BLOG_REDIS_USERNAME and BLOG_REDIS_PASSWORD).";
         return false;
     }
+    const char* username = std::getenv("BLOG_REDIS_USERNAME");
+    const char* password = std::getenv("BLOG_REDIS_PASSWORD");
+    g_username = username ? username : "";
+    g_password = password ? password : "";
     std::lock_guard<std::mutex> lk(g_mu);
     g_ctx = tryConnect(u);
-    if (!g_ctx) return false;
 
+    // Start the heartbeat even when Redis is down: it reconnects and
+    // re-announces the locally connected users once Redis is back.
     g_running.store(true, std::memory_order_release);
     g_heartbeat = std::thread(refreshTick);
+    if (!g_ctx) return false;
     LOG_INFO << "presence: connected to " << g_url
              << " (TTL " << kTtlSeconds << "s).";
     return true;
@@ -207,7 +234,7 @@ void markOnline(int userId)
     g_localUsers.insert(userId);
 #ifdef BLOG_HAS_REDIS
     if (!g_ctx) return;
-    runCmd("SETEX user:%d:online %d 1", userId, kTtlSeconds);
+    runCmd("SETEX blog:user:%d:online %d 1", userId, kTtlSeconds);
     runCmd("SADD %s %d",                 kOnlineSet, userId);
 #endif
 }
@@ -218,7 +245,7 @@ void markOffline(int userId)
     g_localUsers.erase(userId);
 #ifdef BLOG_HAS_REDIS
     if (!g_ctx) return;
-    runCmd("DEL user:%d:online", userId);
+    runCmd("DEL blog:user:%d:online", userId);
     runCmd("SREM %s %d",           kOnlineSet, userId);
 #endif
 }
@@ -230,7 +257,7 @@ bool isOnline(int userId)
 #ifdef BLOG_HAS_REDIS
     if (!g_ctx) return false;
     auto* reply = static_cast<redisReply*>(
-        redisCommand(g_ctx, "EXISTS user:%d:online", userId));
+        redisCommand(g_ctx, "EXISTS blog:user:%d:online", userId));
     if (!reply) { reconnectLocked(); return false; }
     bool exists = reply->type == REDIS_REPLY_INTEGER && reply->integer == 1;
     freeReplyObject(reply);
@@ -266,7 +293,7 @@ void stop()
 #ifdef BLOG_HAS_REDIS
     if (g_ctx) {
         for (int uid : g_localUsers) {
-            runCmd("DEL user:%d:online", uid);
+            runCmd("DEL blog:user:%d:online", uid);
             runCmd("SREM %s %d",           kOnlineSet, uid);
         }
         redisFree(g_ctx);

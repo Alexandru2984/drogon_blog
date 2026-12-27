@@ -11,13 +11,15 @@
 // pod?" — that requires shared state.
 //
 // Implementation: each pod marks its connected users online via
-// SETEX user:<id>:online <ttl> "1". A background thread refreshes
+// SETEX blog:user:<id>:online <ttl> "1". A background thread refreshes
 // the TTL every (ttl/2) seconds for users still connected locally.
 // When the last connection for a user drops, the pod DELs the key
 // — but the TTL is a safety net in case the pod crashes before it
 // can clean up. /users/{id} reads the key with EXISTS.
 //
 // Activation: set BLOG_REDIS_URL=redis://host:6379 (or unix://path).
+// A Redis ACL identity goes in BLOG_REDIS_USERNAME / BLOG_REDIS_PASSWORD;
+// it needs +auth +setex +del +exists +sadd +srem +scard on blog:* keys.
 // When unset, every API call is a cheap no-op and the rest of the
 // app runs single-pod just as before. When the binary is built
 // without libhiredis (the default on host builds; the Docker image
@@ -29,6 +31,7 @@ namespace presence {
 // thread. Idempotent — safe to call once at startup. Returns true
 // if Redis is now connected; false if BLOG_REDIS_URL was empty,
 // the build lacks hiredis, or the initial CONNECT failed (logged).
+// After a failed CONNECT the heartbeat keeps retrying.
 bool install();
 
 // Mark a user online on this pod. Adds them to the locally-tracked
@@ -40,7 +43,7 @@ void markOnline(int userId);
 // pop the Redis key. Cheap no-op when not connected.
 void markOffline(int userId);
 
-// EXISTS check on user:<id>:online. Returns false when not connected,
+// EXISTS check on blog:user:<id>:online. Returns false when not connected,
 // or when the key is gone (user offline / TTL expired). Synchronous
 // network round-trip; cache callers should treat this as a cheap
 // HTTP-handler-rate operation.
