@@ -91,17 +91,10 @@ if [[ "$before" != "$after" ]] && ! git diff --quiet "$before" "$after" -- migra
     git diff --name-only "$before" "$after" -- migrations/ | sed 's/^/      /'
 fi
 
-# Keep the image that is serving right now, so a failed start can be undone.
-# Copied from /proc rather than from build/: if someone rebuilt without
-# restarting, build/blog is no longer what is running, and "rolling back" to
-# it would restore the wrong thing. /proc/PID/exe stays readable even after
-# the file behind it has been replaced.
-pid=$(systemctl show "$SERVICE" -p MainPID --value 2>/dev/null || echo 0)
-if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && cp "/proc/$pid/exe" "$PREV" 2>/dev/null; then
-    chmod 755 "$PREV"
-elif [[ -x "$BIN" ]]; then
-    cp -p "$BIN" "$PREV"
-fi
+# The runtime UID is separate from the deployment identity. Save the actual
+# process image when accessible, or verify the on-disk inode predates startup.
+# Refuse to build when a trustworthy rollback artifact cannot be established.
+python3 scripts/save_running_binary.py "$BIN" "$PREV"
 
 # Configure first: the source lists come from the directories, and a plain
 # build does not notice a file that was added since the last configure.
