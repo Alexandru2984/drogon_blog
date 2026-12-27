@@ -127,7 +127,7 @@
     "forgot_heading": "Forgot your password?",
     "username": "Username",
     "email": "Email",
-    "password": "Password",
+    "password_label": "Password",
     "password_new": "New password",
     "password_confirm": "Confirm password",
     "sign_in": "Sign in",
