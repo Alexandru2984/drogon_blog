@@ -6,8 +6,8 @@ After=postgresql.service
 
 [Service]
 Type=oneshot
-User=micu
-Group=micu
+User=svc-blog
+Group=svc-blog
 WorkingDirectory=/home/micu/drogon_blog
 
 # Same .env as the app so DB_* stay in lockstep — one source of truth.
@@ -42,3 +42,13 @@ IPAddressAllow=::1
 
 [Install]
 WantedBy=multi-user.target
+
+[Service]
+User=svc-blog
+Group=svc-blog
+ProtectHome=tmpfs
+ReadOnlyPaths=
+BindReadOnlyPaths=/home/micu/drogon_blog/scripts/cleanup.sh
+BindPaths=/home/micu/drogon_blog/uploads
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/run/dbus/system_bus_socket
+NoNewPrivileges=yes
