@@ -3,12 +3,12 @@
 ## Context
 
 `helpers/Presence` tracks which user IDs are currently online via
-a Redis key per user (`user:N:online`) with a TTL refreshed by a
+a Redis key per user (`blog:user:N:online`) with a TTL refreshed by a
 heartbeat thread. It needs:
 
-- `SETEX user:N:online 30 1` on WS connect.
-- `DEL user:N:online` on last local socket close.
-- `EXISTS user:N:online` for `/users/{id}` to surface `online: true`.
+- `SETEX blog:user:N:online 30 1` on WS connect.
+- `DEL blog:user:N:online` on last local socket close.
+- `EXISTS blog:user:N:online` for `/users/{id}` to surface `online: true`.
 
 Drogon ships a built-in async `drogon::nosql::RedisClient` that
 plays nicely with the framework's event loop. That would be the
