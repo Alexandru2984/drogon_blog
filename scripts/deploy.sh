@@ -114,7 +114,11 @@ git merge-base --is-ancestor HEAD "$revision" ||
     result 65 "REFUSED: ${revision:0:12} does not contain the checked-out revision."
 log "Deploying ${revision:0:12}"
 
-git archive "$revision" migrations | tar -x -C "$scratch"
+# Not tar: the webhook runs this with RestrictSUIDSGID=, which takes openat2 away from it.
+mkdir "$scratch/migrations"
+for file in $(git ls-tree --name-only "$revision" migrations/); do
+    git show "$revision:$file" > "$scratch/$file"
+done
 code=0
 pending=$(check_migrations "$scratch/migrations") || code=$?
 case "$code" in
