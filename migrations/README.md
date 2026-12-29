@@ -31,6 +31,13 @@ DB_NAME=blog_db DB_USER=blog_user DB_PASSWORD=... \
 # See what is applied vs pending, without changing anything:
 ./migrations/apply.sh --status
 
+# List only what is pending. Exit code 0: nothing, 3: ordinary migrations,
+# 4: a migration needs a person. The blog's read-only role may run it:
+./migrations/apply.sh --check
+
+# What a deployment runs: apply, but only if all of them are ordinary:
+./migrations/apply.sh --deploy
+
 # Mark every existing file as applied without actually running it.
 # Use exactly once, on a database that was bootstrapped before the
 # migrations tool existed (e.g. legacy installs that ran schema.sql):
@@ -45,6 +52,13 @@ DB_NAME=blog_db DB_USER=blog_user DB_PASSWORD=... \
 - Re-applying with an edited file is a hard error: the runner prints
   the offending id and exits non-zero. The recipe in that case is to
   add a new migration, not to edit an old one.
+
+- Two runs at the same time apply each migration once.
+- A migration that waits more than ten seconds for a busy table fails
+  and changes nothing.
+
+An *ordinary* migration only adds something. The deployment applies it by
+itself. The main README describes the procedure for the others.
 
 ## CI and test bootstrap
 

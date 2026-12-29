@@ -1,141 +1,161 @@
 #!/usr/bin/env bash
-# Deploy drogon-blog on the host it runs from: pull, build, restart, verify.
+# Deploy the blog on the host it runs from: check, build, migrate, restart, verify.
 #
-# Called by the GitHub push webhook (hooks.json, id "drogon-blog") with this
-# repository as the working directory. The generic cicd/deploy.sh it replaces
-# only pulled and restarted, so a C++ change pushed to main was never built:
-# the restart brought back the old binary and the log still said "Deploy OK".
+# The GitHub webhook runs this as micu, without sudo, for a commit whose CI
+# passed. It can also be started by hand from the checkout. DEPLOY_REVISION
+# names the commit; the default is the newest commit of origin/main.
 #
-#   1. git pull --ff-only — never makes a merge commit in the production
-#      checkout; a diverged or conflicting tree stops the deploy instead.
-#   2. cmake --build — incremental, so a no-op when no C++ changed. A failed
-#      build stops here with the old process still serving. (public/ is
-#      committed build output, so the pull has already made it live.)
-#   3. restart, then wait for /readyz. If the new process is not ready in
-#      time, the previous binary is put back and started again.
+#   1. Compare the migrations of the new revision with the database, before
+#      anything changes. A migration that is not an ordinary one (see
+#      migrations/apply.sh) stops the deployment here: README.md,
+#      "Migrations that need a person".
+#   2. Move the checkout, build, and start the new binary on a private port.
+#   3. Apply the ordinary migrations with drogon-blog-migrate.service, which
+#      has its own database role. The running release must still work after it.
+#   4. Restart, wait for /readyz, publish the frontend, read real pages.
+#      If any of that fails, the previous binary and page come back. The
+#      schema stays: ordinary migrations only add, so the old binary runs on.
 #
-# Migrations are not applied: they stay a deliberate, manual step
-# (migrations/apply.sh). A pull that brings new ones is flagged in the log.
-#
-# Environment:
-#   DEPLOY_LOG        also append everything to this file
-#   HEALTH_URL        readiness probe, default http://127.0.0.1:8092/readyz
-#   HEALTH_TIMEOUT    seconds to wait for it, default 45
-#   DEPLOY_DRY_RUN=1  skip the pull, the restarts and the binary swap; print
-#                     them instead (the build and the probe still run)
-
-set -euo pipefail
+# The last line is the result. Exit code 0: this revision is running and was
+# checked. 65: refused, nothing was changed. 75: another deployment is running.
+# 1: failed; the line says what is running now.
+set -Eeuo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 SERVICE=drogon-blog.service
+MIGRATE=drogon-blog-migrate.service
 BIN=build/blog
 PREV=build/blog.prev
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8092/readyz}
-HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-45}
-DRY=${DEPLOY_DRY_RUN:-0}
+LIVE=build/live-public
+URL=${BLOG_URL:-http://127.0.0.1:8092}
+SDK=${DROGON_SDK:-/home/micu/.local/share/drogon-blog/drogon-1.9.14}
+LOG=${DEPLOY_LOG:-}
 
-if [[ -n "${DEPLOY_LOG:-}" ]]; then
-    mkdir -p "$(dirname "$DEPLOY_LOG")"
-    exec > >(tee -a "$DEPLOY_LOG") 2>&1
+if [[ -n "$LOG" ]]; then
+    mkdir -p "$(dirname "$LOG")"
+    exec > >(tee -a "$LOG") 2>&1
 fi
 
-log() { printf '[%s] %s\n' "$(date '+%F %T %Z')" "$*"; }
-run() { if [[ "$DRY" == 1 ]]; then log "dry-run: $*"; else "$@"; fi; }
-
-# Prefer direct D-Bus/polkit restart so webhook-deploy@.service can restart
-# the unit without SUID/sudo inside its RestrictSUIDSGID=yes sandbox.
-restart_service() {
-    local err
-    if [[ "$DRY" == 1 ]]; then
-        log "dry-run: systemctl --no-ask-password restart $SERVICE"
-        return 0
-    fi
-    if err=$(systemctl --no-ask-password restart "$SERVICE" 2>&1); then
-        return 0
-    fi
-    if [[ "$err" == *"authentication"* || "$err" == *"Access denied"* || "$err" == *"Permission denied"* ]]; then
-        run sudo -n systemctl restart "$SERVICE"
-        return $?
-    fi
-    printf '%s\n' "$err" >&2
-    return 1
-}
+log() { printf '[%s] %s\n' "$(date --iso-8601=seconds)" "$*"; }
+result() { trap - EXIT; rm -rf "${scratch:-}"; log "RESULT: $2"; exit "$1"; }
+unit() { systemctl --no-ask-password "$1" "$2"; }
 
 ready() {
-    local i
-    for (( i = 0; i < HEALTH_TIMEOUT; i++ )); do
-        curl -fs -o /dev/null --max-time 2 "$HEALTH_URL" && return 0
-        sleep 1
+    local deadline=$((SECONDS + ${HEALTH_TIMEOUT:-45}))
+    while (( SECONDS < deadline )); do
+        systemctl is-active --quiet "$SERVICE" &&
+            curl -fs --max-time 2 -o /dev/null "$URL/readyz" && return 0
+        sleep 0.5
     done
     return 1
 }
 
-# Two pushes in quick succession fire two webhooks. The second waits for the
-# first instead of building and restarting on top of it.
+# Compares the migrations in a directory with the database, as the blog's own
+# role: it may read the list of applied migrations and cannot change it.
+check_migrations() (
+    while IFS='=' read -r name value; do
+        case "$name" in DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD)
+            value=${value%$'\r'}
+            if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then value=${value:1:-1}; fi
+            export "$name=$value" ;;
+        esac
+    done < .env
+    exec sh "$1/apply.sh" --check
+)
+
+# shellcheck disable=SC2317  # called by the trap
+restore_binary() {
+    # Copy, then rename: a running executable cannot be opened for writing.
+    install -m 0755 "$PREV" "$BIN.rollback"
+    mv -f "$BIN.rollback" "$BIN"
+}
+
+stage=prepare
+# shellcheck disable=SC2317  # called by the trap
+finish() {
+    local code=$?
+    trap - EXIT
+    case "$stage" in
+        prepare) result "$code" "FAILED before the build. The running release was not touched." ;;
+        build)
+            restore_binary || true
+            result 1 "FAILED before the restart. The running release was not touched." ;;
+        activate)
+            log "The new release does not work. Restoring the previous one."
+            restore_binary
+            if [[ -f "$scratch/index.html" ]]; then
+                install -m 0644 "$scratch/index.html" "$LIVE/.index-rollback"
+                mv -f "$LIVE/.index-rollback" "$LIVE/index.html"
+            fi
+            unit restart "$SERVICE" || true
+            if ready && scripts/probe.sh "$URL"; then
+                result 1 "FAILED, PREVIOUS RELEASE RESTORED. ${revision:0:12} is checked out but not running."
+            fi
+            result 1 "FAILED, NEEDS A PERSON. The previous release does not answer: journalctl -u $SERVICE" ;;
+    esac
+}
+trap finish EXIT
+
+mkdir -p build
+scratch=$(mktemp -d)
+# Two pushes in quick succession start two deployments. The second waits.
 exec 9>build/.deploy.lock
-flock -w 900 9 || { log "❌ another deploy still holds the lock"; exit 1; }
+flock -w "${DEPLOY_LOCK_WAIT:-900}" 9 || result 75 "BLOCKED: another deployment is still running."
 
-log "🚀 Deploy start: drogon-blog"
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] ||
+    result 65 "REFUSED: tracked files have local changes."
+git fetch --quiet origin main
+revision=$(git rev-parse --verify --quiet "${DEPLOY_REVISION:-FETCH_HEAD}^{commit}") ||
+    result 65 "REFUSED: the revision does not exist."
+git merge-base --is-ancestor "$revision" FETCH_HEAD ||
+    result 65 "REFUSED: ${revision:0:12} is not on origin/main."
+git merge-base --is-ancestor HEAD "$revision" ||
+    result 65 "REFUSED: ${revision:0:12} does not contain the checked-out revision."
+log "Deploying ${revision:0:12}"
 
-before=$(git rev-parse HEAD)
-if ! run git pull --ff-only origin main; then
-    log "❌ git pull failed (diverged or conflicting tree) — nothing deployed"
-    exit 1
-fi
-after=$(git rev-parse HEAD)
-log "HEAD ${before:0:7} -> ${after:0:7}"
+git archive "$revision" migrations | tar -x -C "$scratch"
+code=0
+pending=$(check_migrations "$scratch/migrations") || code=$?
+case "$code" in
+    0) log "No migration is pending." ;;
+    3) log "Ordinary migrations to apply: ${pending//$'\n'/, }" ;;
+    4) result 65 "REFUSED: migrations need a person: ${pending//$'\n'/, }. Nothing was changed. See README.md, \"Migrations that need a person\"." ;;
+    *) result 65 "REFUSED: the migrations could not be compared with the database. Nothing was changed." ;;
+esac
 
-if [[ "$before" != "$after" ]] && ! git diff --quiet "$before" "$after" -- migrations/; then
-    log "⚠️  new migrations — apply them by hand (migrations/apply.sh) if the code needs them:"
-    git diff --name-only "$before" "$after" -- migrations/ | sed 's/^/      /'
-fi
-
-# The runtime UID is separate from the deployment identity. Save the actual
-# process image when accessible, or verify the on-disk inode predates startup.
-# Refuse to build when a trustworthy rollback artifact cannot be established.
+git merge --quiet --ff-only "$revision"
 python3 scripts/save_running_binary.py "$BIN" "$PREV"
-
+stage=build
 # Configure first: the source lists come from the directories, and a plain
-# build does not notice a file that was added since the last configure.
-if ! cmake -S . -B build >/dev/null || ! cmake --build build --target blog -j"$(nproc)"; then
-    log "❌ build failed — the running server was left alone"
+# build does not notice a new file.
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+    -DDrogon_DIR="$SDK/lib/cmake/Drogon" -DTrantor_DIR="$SDK/lib/cmake/Trantor" >/dev/null
+cmake --build build --target blog -j2
+python3 -B scripts/check_candidate.py "$PWD/$BIN"
+if [[ "$(git rev-parse HEAD)" != "$revision" || -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    log "The checkout changed during the build."
     exit 1
 fi
-if [[ -f "$PREV" ]] && cmp -s "$BIN" "$PREV"; then
-    log "binary is the one already running"
-else
-    log "new binary built"
-fi
 
-restart_service
-if ready; then
-    # Host deployments opt in via BLOG_DOCUMENT_ROOT=./build/live-public/.
-    # public/ is committed build input; HTML is exposed only after readiness.
-    if [[ -d build/live-public ]]; then
-        if ! run python3 scripts/promote-frontend.py public; then
-            log "❌ frontend promotion failed — previous entry point remains live"
-            exit 1
-        fi
+if (( code == 3 )); then
+    unit start "$MIGRATE" || { log "The migrations failed: journalctl -u $MIGRATE"; exit 1; }
+    check_migrations migrations || { log "Migrations are still pending."; exit 1; }
+    log "Migrations applied."
+    if scripts/probe.sh "$URL"; then
+        log "The running release works with the new schema."
+    else
+        log "The running release does not work with the new schema. Continuing with the new release."
     fi
-    log "✅ Deploy OK: drogon-blog (${after:0:7})"
-    exit 0
 fi
 
-log "❌ not ready after ${HEALTH_TIMEOUT}s — restoring the previous binary"
-if [[ ! -f "$PREV" ]]; then
-    log "❌ no previous binary to restore — check: journalctl -u $SERVICE"
-    exit 1
-fi
-# Copy then rename: the failed binary may still be executing, and an
-# executing file cannot be opened for writing (ETXTBSY). A rename replaces
-# the directory entry without touching the running image.
-run cp -p "$PREV" "$BIN.rollback"
-run mv -f "$BIN.rollback" "$BIN"
-restart_service
-if ready; then
-    log "❌ Deploy failed: rolled back to the previous binary (${after:0:7} is checked out but not running)"
-else
-    log "❌ Deploy failed: still not ready after rollback — check: journalctl -u $SERVICE"
-fi
-exit 1
+stage=activate
+if [[ -f "$LIVE/index.html" ]]; then cp "$LIVE/index.html" "$scratch/index.html"; fi
+unit restart "$SERVICE"
+ready || { log "Not ready in time."; exit 1; }
+if [[ -d "$LIVE" ]]; then python3 scripts/promote-frontend.py public; fi
+scripts/probe.sh "$URL"
+printf 'revision=%s\nbinary_sha256=%s\ndeployed_at=%s\n' \
+    "$revision" "$(sha256sum "$BIN" | cut -d' ' -f1)" "$(date --iso-8601=seconds)" > build/RELEASE.new
+mv -f build/RELEASE.new build/RELEASE
+result 0 "DEPLOYED ${revision:0:12}"
