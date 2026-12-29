@@ -482,16 +482,36 @@ VUS=30 DURATION=20s ./run.sh
 
 ## Deployment
 
-The production deployment uses systemd + nginx:
+The production host runs [`systemd/drogon-blog.service`](systemd/drogon-blog.service) behind nginx. A push to `main` whose CI passed is deployed by [`scripts/deploy.sh`](scripts/deploy.sh), which can also be started by hand from the production checkout. It builds, starts the new binary on a private port, applies ordinary migrations, restarts, and then reads the page, its assets, the feed and the list of posts (`scripts/probe.sh`). If that fails, the previous binary and page come back. The last line of its output states the result.
 
-```ini
-# /etc/systemd/system/drogon-blog.service
-[Service]
-User=micu
-WorkingDirectory=/home/micu/drogon_blog
-ExecStart=/home/micu/drogon_blog/build/blog
-Restart=on-failure
-```
+| Exit code | Result |
+|---|---|
+| 0 | `DEPLOYED`: this revision runs and was checked |
+| 65 | `REFUSED`: nothing was changed |
+| 75 | `BLOCKED`: another deployment is still running |
+| 1 | `FAILED`: the line states which release is running |
+
+`build/RELEASE` records the revision and the checksum of the binary after each successful deployment.
+
+### Migrations
+
+The blog's database role cannot change the schema. Before the restart, the deployment starts [`systemd/drogon-blog-migrate.service`](systemd/drogon-blog-migrate.service), which has its own role from `/etc/drogon-blog/migrate.env` and applies pending migrations if all of them are *ordinary*: they only add tables, indexes, types, functions, triggers, rows, or columns that are optional or have a default. The release that is still running keeps working with such a schema, so the previous binary can come back without touching the database.
+
+### Migrations that need a person
+
+Everything else stops the deployment before anything changes: a dropped or renamed column, a changed type, an `UPDATE` or `DELETE`, a `DO` block, a new constraint, a file with the line `-- deploy: manual`, and an applied migration that was edited. For those:
+
+1. Decide whether the running release works with the new schema. If it does not, split the change: first a release that works with both schemas, then the migration, then a release that uses only the new one.
+2. Back up: `sudo systemctl start drogon-blog-backup.service`.
+3. Apply the migration from a checkout of the new revision:
+
+   ```bash
+   git worktree add /tmp/blog-migrate origin/main
+   sudo sh -c 'set -a; . /etc/drogon-blog/migrate.env; sh /tmp/blog-migrate/migrations/apply.sh --status && sh /tmp/blog-migrate/migrations/apply.sh'
+   git worktree remove /tmp/blog-migrate
+   ```
+
+4. Check the running release with `scripts/probe.sh`, then run `scripts/deploy.sh`.
 
 `nginx` reverse-proxies `blog.micutu.com` to `127.0.0.1:8092`; TLS via Let's Encrypt, fronted by Cloudflare.
 

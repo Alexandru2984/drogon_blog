@@ -22,8 +22,20 @@
 #         bookkeeping row inside the same transaction. The migration and
 #         its applied_migrations entry commit together or not at all.
 #
+# A migration is "ordinary" when it only adds: tables, indexes, types,
+# functions, triggers, rows, and columns that are optional or have a default.
+# The release that is still running can work with the result. Every other
+# migration, and one with the line `-- deploy: manual`, is "manual": it can
+# lose data or break the running release, so it needs a plan, not a push.
+#
 # Flags:
 #   --status     List applied + pending without changing anything.
+#   --check      One line for each migration that is not applied. Reads only,
+#                so the service's own role may run it. Exit code 0: nothing
+#                to do, 3: ordinary migrations are pending, 4: a person has
+#                to look (see "manual" below, or an applied file was edited).
+#   --deploy     Apply, but only if every pending migration is ordinary.
+#                Otherwise exit with 4 and change nothing.
 #   --backfill   Mark every migration file as applied without running it.
 #                Use only once, against a database that already matches
 #                the most recent schema (e.g. legacy installs that ran
@@ -32,7 +44,7 @@
 set -eu
 
 usage() {
-    sed -n '2,32p' "$0"
+    sed -n '2,/^$/p' "$0"
     exit "${1:-0}"
 }
 
@@ -47,6 +59,8 @@ case "${1:-}" in
     -h|--help) usage 0 ;;
     --status)   mode=status ;;
     --backfill) mode=backfill ;;
+    --check)    mode=check ;;
+    --deploy)   mode=deploy ;;
     "")         : ;;
     *)          echo "unknown flag: $1" >&2; usage 1 ;;
 esac
@@ -61,7 +75,7 @@ psql_run() {
 
 # Bookkeeping table. applied_by uses current_user so we can tell apart "ran
 # from CI" vs "ran manually" when both share the same DB role.
-psql_run -c '
+[ "$mode" = status ] || [ "$mode" = check ] || psql_run -c '
     CREATE TABLE IF NOT EXISTS applied_migrations (
         id          TEXT        PRIMARY KEY,
         sha256      TEXT        NOT NULL,
@@ -77,11 +91,53 @@ sha_of() {
 
 list_files() {
     # POSIX-safe iteration. ls -1 is fine because we control the filenames.
+    # shellcheck disable=SC2010
     ls -1 "$DIR" | grep -E '^[0-9]{4}_.*\.sql$' | sort
 }
 
-list_applied() {
-    psql_run -At -c 'SELECT id || E"\t" || sha256 FROM applied_migrations ORDER BY id;'
+# One statement in each line, in capitals, without comments and function bodies.
+statements() {
+    sed -e 's/--.*//' "$1" | tr '\n\t' '  ' | sed -e 's/\$\$[^$]*\$\$//g' | tr ';' '\n' |
+        tr '[:lower:]' '[:upper:]' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//' -e '/^$/d' \
+            -e 's/ ON \(DELETE\|UPDATE\) \(CASCADE\|RESTRICT\|SET NULL\|SET DEFAULT\)//g'
+}
+
+# Only what is known to be harmless passes. Anything else is for a person.
+is_manual() {
+    grep -qiE '^[[:space:]]*--[[:space:]]*deploy:[[:space:]]*manual' "$1" && return 0
+    statements "$1" | awk '
+        /^CREATE (TABLE|INDEX|TYPE|SEQUENCE|EXTENSION) / { next }
+        /^CREATE (OR REPLACE )?(FUNCTION|TRIGGER|VIEW) / { next }
+        /^(DROP TRIGGER IF EXISTS|COMMENT ON|GRANT|INSERT INTO) / { next }
+        /^ALTER TABLE (IF EXISTS )?[^ ]+ ADD COLUMN / {
+            if ($0 !~ / (DROP|RENAME|ALTER|SET|ENABLE|DISABLE|VALIDATE|ADD CONSTRAINT|ADD CHECK|ADD UNIQUE) ?/ &&
+                gsub(/ NOT NULL/, "&") <= gsub(/ DEFAULT /, "&")) next
+        }
+        { found = 1 }
+        END { exit !found }'
+}
+
+check() {
+    applied=$(psql_run -At -F ' ' -c 'SELECT id, sha256 FROM applied_migrations;')
+    result=0
+    for f in $(list_files); do
+        id=${f%.sql}
+        cur=$(sha_of "$DIR/$f")
+        rec=$(printf '%s\n' "$applied" | awk -v id="$id" '$1 == id { print $2 }')
+        if [ "$rec" = "$cur" ]; then
+            continue
+        elif [ -n "$rec" ]; then
+            echo "diverged $id"
+            result=4
+        elif is_manual "$DIR/$f"; then
+            echo "manual $id"
+            result=4
+        else
+            echo "pending $id"
+            [ "$result" = 4 ] || result=3
+        fi
+    done
+    return "$result"
 }
 
 show_status() {
@@ -117,12 +173,20 @@ apply_one() {
     echo "Applying $id ..."
     # The migration file and the bookkeeping insert commit together. If
     # the .sql aborts, the INSERT never runs, and re-running apply.sh
-    # will try again from a clean slate.
+    # will try again from a clean slate. A second runner waits for the lock
+    # and then finds the row. A migration that waits for a busy table stops
+    # after ten seconds: every query on that table would queue behind it.
     {
         echo 'BEGIN;'
+        echo 'DO $$ BEGIN PERFORM pg_advisory_xact_lock(4210023); END $$;'
+        printf "SELECT EXISTS (SELECT 1 FROM applied_migrations WHERE id = '%s') AS done \\gset\n" "$id"
+        printf '%s\n' '\if :done'
+        printf '%s\n' '\else'
+        echo "SET LOCAL lock_timeout = '10s';"
         cat "$file"
         echo ';'
         printf "INSERT INTO applied_migrations (id, sha256) VALUES ('%s', '%s');\n" "$id" "$cur"
+        printf '%s\n' '\endif'
         echo 'COMMIT;'
     } | psql_run -f -
 }
@@ -144,7 +208,19 @@ case "$mode" in
     backfill)
         list_files | while read -r f; do backfill_one "$DIR/$f"; done
         ;;
-    apply)
+    check)
+        check
+        ;;
+    apply|deploy)
+        if [ "$mode" = deploy ]; then
+            code=0
+            check || code=$?
+            case "$code" in
+                0|3) : ;;
+                4)   echo "REFUSING: a migration needs a person. Nothing was applied." >&2; exit 4 ;;
+                *)   exit "$code" ;;
+            esac
+        fi
         list_files | while read -r f; do apply_one "$DIR/$f"; done
         echo "Done."
         ;;

@@ -1,0 +1,38 @@
+# Applies the ordinary migrations of the checked-out revision. scripts/deploy.sh
+# starts it before it activates a release (ops/polkit/50-drogon-blog-deploy.rules
+# allows that). The blog's own role cannot change the schema, and the account
+# that deploys never sees these credentials.
+[Unit]
+Description=Drogon Blog: apply ordinary migrations
+After=postgresql.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+EnvironmentFile=/etc/drogon-blog/migrate.env
+ExecStart=/bin/sh /home/micu/drogon_blog/migrations/apply.sh --deploy
+TimeoutStartSec=5min
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/micu/drogon_blog/migrations
+InaccessiblePaths=-/run/docker.sock
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources

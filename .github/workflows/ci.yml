@@ -326,6 +326,31 @@ jobs:
           END $$;
           SQL
 
+  deployment:
+    name: Deployment with migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        env:
+          POSTGRES_PASSWORD: blog_ci_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: shellcheck scripts/deploy.sh scripts/probe.sh scripts/test_deploy.sh migrations/apply.sh
+      - name: Deploy, refuse and roll back against a separate database
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_PASSWORD: blog_ci_password
+        run: scripts/test_deploy.sh
+
   helm:
     name: Helm chart (lint + template + kubeconform)
     runs-on: ubuntu-24.04
