@@ -42,7 +42,7 @@ test('search finds the freshly-created post', async ({ page }) => {
   await page.locator('.nav-search input').fill(marker)
   await page.locator('.nav-search input').press('Enter')
 
-  await expect(page.getByRole('heading', { name: /Search/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Search', exact: true })).toBeVisible()
   await expect(page.getByText(`Searchable ${marker}`)).toBeVisible()
   // Snippet should highlight the marker via <mark> from ts_headline.
   await expect(page.locator('.snippet mark').first()).toBeVisible()
